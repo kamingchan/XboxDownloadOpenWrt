@@ -34,7 +34,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check OpenWrt shell scripts
         run: |
-          scripts=(openwrt/xboxdownload/files/xboxdownload.init
+          scripts=(install.sh
+                   openwrt/xboxdownload/files/xboxdownload.init
                    openwrt/xboxdownload/files/95-xboxdownload.hotplug
                    openwrt/xboxdownload/files/xboxdownload-apply-ip
                    openwrt/luci-app-xboxdownload/root/usr/libexec/rpcd/luci.xboxdownload)
