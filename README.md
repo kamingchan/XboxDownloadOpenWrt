@@ -9,7 +9,7 @@
   <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/kamingchan/XboxDownloadOpenWrt/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/releases"><img src="https://img.shields.io/github/v/release/kamingchan/XboxDownloadOpenWrt?style=flat-square" alt="GitHub Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later" /></a>
-  <img src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?style=flat-square&logo=openwrt&logoColor=white" alt="OpenWrt 23.05 | 24.10" />
+  <img src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%2025.12-00B5E2?style=flat-square&logo=openwrt&logoColor=white" alt="OpenWrt 23.05 | 24.10 | 25.12" />
   <img src="https://img.shields.io/badge/daemon-Rust-orange?style=flat-square&logo=rust" alt="Rust" />
 </p>
 <p>
@@ -115,8 +115,8 @@ Xbox 下载的默认 CDN 调度经常把国内用户分配到拥堵或境外节�
 
 - `upstream_dns` 默认留空：启动时优先取 `dnsmasq` 全局 `server=`（如本机非 53 端口的 SmartDNS），其次取 WAN 下发 DNS，都不可用时回退至 `223.5.5.5:53`；LuCI 预览自动检测结果并支持手动覆盖。
 - 启动校验与推荐逻辑共用全接口防环路规则（含 IPv4 映射的 IPv6 地址规范化），拒绝指向监听器或任意路由器本机 53 端口的配置。
-- 自动发现 OpenWrt 23.05（`/tmp/dnsmasq.d`）与 24.10（`/tmp/dnsmasq.<cfg>.d`）的 `conf-dir`，兼容多实例 `dnsmasq` 以及 FriendlyWrt、ImmortalWrt 等衍生固件。
-- 自定义 IP 列表保存在 `/etc/xboxdownload/`，IPK 已登记升级备份（`keep.d`），sysupgrade 后不丢失。
+- 自动发现 OpenWrt 23.05（`/tmp/dnsmasq.d`）与 24.10 / 25.12（`/tmp/dnsmasq.<cfg>.d`）的 `conf-dir`，兼容多实例 `dnsmasq` 以及 FriendlyWrt、ImmortalWrt 等衍生固件。
+- 自定义 IP 列表保存在 `/etc/xboxdownload/`，安装包已登记升级备份（`keep.d`），sysupgrade 后不丢失。
 
 </details>
 
@@ -205,11 +205,11 @@ flowchart TB
 
 | 项目 | 要求 |
 | :--- | :--- |
-| 固件 | OpenWrt 23.05 / 24.10（使用 `opkg` 和 `.ipk`），以及基于它们的 FriendlyWrt、ImmortalWrt 等；需要 fw4（nftables）防火墙 |
+| 固件 | OpenWrt 23.05 / 24.10（`opkg` / `.ipk`）与 25.12（`apk` / `.apk`），以及基于它们的 FriendlyWrt、ImmortalWrt 等；需要 fw4（nftables）防火墙 |
 | 依赖 | `nftables`（fw4 固件自带）、`kmod-nft-nat`、`ca-bundle`；LuCI 插件需要 `luci-base`（含 `ucode`） |
 | 客户端 | 使用路由器下发的 DNS；设备或浏览器开启的 DoH / DoT 会绕过分流 |
 
-发布页提供以下架构的核心包和静态二进制，LuCI 包与中文语言包为 `all` 架构，所有设备通用：
+发布页提供以下架构的核心包（`.ipk` / `.apk`）和静态二进制，LuCI 包与中文语言包为架构无关包（`_all.ipk` / `_all.apk`），所有设备通用：
 
 | `uname -m` | 常见设备 | 发布包架构 | 静态二进制 |
 | :--- | :--- | :--- | :--- |
@@ -218,28 +218,69 @@ flowchart TB
 | `armv7l` | IPQ40xx 等 ARMv7 硬浮点路由器 | `arm_cortex-a7_neon-vfpv4` | `xboxdownloadd-armv7-unknown-linux-musleabihf` |
 | `mips` (小端 MT7621) | MT7621 系列路由器 | `mipsel_24kc` | `xboxdownloadd-mipsel-unknown-linux-musl` |
 
-用 `opkg print-architecture` 查看固件接受的包架构。若列表中没有对应的发布包架构（例如 ARM64 设备显示 `aarch64_cortex-a53`），说明 CPU 指令集相同但包标签不同：可改用下文的[手动部署静态二进制](#方式二手动部署静态二进制)，或按[开发指南](docs/DEVELOPMENT.md)用对应目标的 SDK 构建。大端 MIPS（如 ath79）暂无发布包。
+用 `opkg print-architecture`（23.05 / 24.10）或 `apk --print-arch`（25.12）查看固件接受的包架构。若列表中没有对应的发布包架构（例如 ARM64 设备显示 `aarch64_cortex-a53`），说明 CPU 指令集相同但包标签不同：一键脚本 `install.sh` 会自动回退到静态二进制部署，也可改用下文的[手动部署静态二进制](#方式三手动部署静态二进制)，或按[开发指南](docs/DEVELOPMENT.md)用对应目标的 SDK 构建。大端 MIPS（如 ath79）暂无发布包。
 
 ## 安装
 
-### 方式一：安装 IPK（推荐）
+### 方式一：一键脚本自动安装（推荐）
 
-1. 从 [Releases](https://github.com/kamingchan/XboxDownloadOpenWrt/releases) 页面下载同一版本的：
-   - 核心包 `xboxdownload_<版本>_<包架构>.ipk`
-   - 界面包 `luci-app-xboxdownload_<版本>_all.ipk`
-   - 可选中文包 `luci-i18n-xboxdownload-zh-cn_<版本>_all.ipk`
-
-   用发布页的 `SHA256SUMS` 核对文件。
-2. 上传到路由器 `/tmp`，在路由器 SSH 终端执行（`<包架构>` 换成上表中的值）：
+在路由器 SSH 终端执行，脚本自动识别 `apk`（OpenWrt 25.12）或 `opkg`（OpenWrt 23.05 / 24.10）与架构标签，下载并校验 `SHA256SUMS` 后安装核心包、LuCI 界面和简体中文包；若架构标签或包格式在对应版本中无匹配项，则自动回退到静态二进制部署：
 
 ```sh
+script=$(mktemp /tmp/xbd-install.XXXXXX) &&
+curl -fsSL -o "$script" https://raw.githubusercontent.com/kamingchan/XboxDownloadOpenWrt/main/install.sh &&
+sh "$script" && rm -f "$script"
+```
+
+<details>
+<summary><b>常用选项（国内镜像、预演、仅核心、卸载）</b></summary>
+
+```sh
+# 仅预演（打印检测到的包管理器、架构、拟下载文件与动作，不写入系统）
+sh "$script" --dry-run
+
+# 使用 GitHub 下载代理前缀（示例，请替换为你信任的镜像）
+sh "$script" --mirror https://gh-proxy.com/
+
+# 指定版本 / 跳过中文包 / 仅安装核心守护进程（不装 LuCI）
+sh "$script" --version v0.1.0 --no-zh
+sh "$script" --no-luci
+
+# 干净卸载（保留 /etc/config/xboxdownload 与 /etc/xboxdownload/）
+sh "$script" --uninstall
+```
+
+若路由器未装 `curl`，可将上述 `curl -fsSL -o "$script"` 替换为 `uclient-fetch -O "$script"` 或 `wget -qO "$script"`。脚本不触碰 WAN、`/etc/config/network`、`/etc/config/uhttpd`、`fw4` 或现有 `kmod-*` / `kernel`。
+
+</details>
+
+### 方式二：手动安装 IPK / APK
+
+1. 从 [Releases](https://github.com/kamingchan/XboxDownloadOpenWrt/releases) 页面下载同一版本的：
+   - 核心包 `xboxdownload_<版本>_<包架构>.ipk`（或 `.apk`）
+   - 界面包 `luci-app-xboxdownload_<版本>_all.ipk`（或 `.apk`）
+   - 可选中文包 `luci-i18n-xboxdownload-zh-cn_<版本>_all.ipk`（或 `.apk`）
+
+   用发布页的 `SHA256SUMS` 核对文件。
+2. 上传到路由器 `/tmp`，在路由器 SSH 终端按固件包管理器执行（`<包架构>` 换成上表中的值）：
+
+```sh
+# OpenWrt 23.05 / 24.10 (opkg)
 opkg update
 opkg install /tmp/xboxdownload_*_<包架构>.ipk /tmp/luci-app-xboxdownload_*_all.ipk
 opkg install /tmp/luci-i18n-xboxdownload-zh-cn_*_all.ipk   # 可选：中文界面
 /etc/init.d/rpcd reload
 ```
 
-### 方式二：手动部署静态二进制
+```sh
+# OpenWrt 25.12 (apk)
+apk update
+apk add --allow-untrusted /tmp/xboxdownload_*_<包架构>.apk /tmp/luci-app-xboxdownload_*_all.apk
+apk add --allow-untrusted /tmp/luci-i18n-xboxdownload-zh-cn_*_all.apk   # 可选：中文界面
+/etc/init.d/rpcd reload
+```
+
+### 方式三：手动部署静态二进制
 
 适用于包架构标签不匹配或不想使用 opkg 的设备。在电脑上下载对应架构的 `xboxdownloadd-<目标三元组>`，并取得**同一标签**的源码（提供 `data/` 和 `openwrt/` 下的脚本），在仓库根目录执行：
 
@@ -321,9 +362,9 @@ logread -e xboxdownload
 ### 1. 环境预检
 
 ```sh
-cat /etc/openwrt_release                     # DISTRIB_RELEASE 应为 23.05.x 或 24.10.x
+cat /etc/openwrt_release                     # DISTRIB_RELEASE 应为 23.05.x / 24.10.x / 25.12.x
 uname -m                                     # aarch64 / x86_64 / armv7l / mips
-opkg print-architecture                      # 确认可接受的包架构
+apk --print-arch 2>/dev/null || opkg print-architecture   # 确认可接受的包架构
 command -v nft fw4 ucode jsonfilter          # 四者都应存在（ucode 随 LuCI 提供）
 ls /var/etc/dnsmasq.conf.*                   # 至少一个运行中的 dnsmasq 实例
 ubus call network.interface.lan status | jsonfilter -e '@.l3_device' -e '@["ipv4-address"][0].address'
@@ -333,16 +374,16 @@ df -h /overlay                               # 剩余空间应大于 4 MB
 
 ### 2. 架构映射
 
-| `uname -m` | `opkg print-architecture` 含 | 选用 |
+| `uname -m` | `apk --print-arch` / `opkg print-architecture` 含 | 选用 |
 | :--- | :--- | :--- |
-| `aarch64` | `aarch64_generic` | `xboxdownload_*_aarch64_generic.ipk` |
-| `aarch64` | 其他 `aarch64_*` | 手动部署 `xboxdownloadd-aarch64-unknown-linux-musl` |
-| `x86_64` | `x86_64` | `xboxdownload_*_x86_64.ipk` |
-| `armv7l` | `arm_cortex-a7_neon-vfpv4` | `xboxdownload_*_arm_cortex-a7_neon-vfpv4.ipk` |
-| `armv7l` | 其他 `arm_*` 硬浮点 | 手动部署 `xboxdownloadd-armv7-unknown-linux-musleabihf` |
-| `mips` | `mipsel_24kc` | `xboxdownload_*_mipsel_24kc.ipk` |
+| `aarch64` | `aarch64_generic` | `xboxdownload_*_aarch64_generic.{ipk,apk}` |
+| `aarch64` | 其他 `aarch64_*` | 静态二进制 `xboxdownloadd-aarch64-unknown-linux-musl` |
+| `x86_64` | `x86_64` | `xboxdownload_*_x86_64.{ipk,apk}` |
+| `armv7l` | `arm_cortex-a7_neon-vfpv4` | `xboxdownload_*_arm_cortex-a7_neon-vfpv4.{ipk,apk}` |
+| `armv7l` | 其他 `arm_*` 硬浮点 | 静态二进制 `xboxdownloadd-armv7-unknown-linux-musleabihf` |
+| `mips` | `mipsel_24kc` | `xboxdownload_*_mipsel_24kc.{ipk,apk}` |
 
-LuCI 包和中文包始终使用 `_all.ipk`。安装步骤见[安装](#安装)。
+LuCI 包和中文包始终使用 `_all.{ipk,apk}`。推荐使用 `install.sh --dry-run` 预检后再运行 `install.sh` 自动安装，完整步骤见[安装](#安装)。
 
 ### 3. 最小 UCI 配置
 
@@ -391,8 +432,9 @@ nslookup xvcf1.xboxlive.com 127.0.0.1                  # 返回辅助 IP
 /etc/init.d/xboxdownload stop          # 删除辅助 IP、nftables 表和 dnsmasq 片段
 /etc/init.d/xboxdownload disable
 uci set xboxdownload.main.enabled='0' && uci commit xboxdownload
-# 完全卸载（可选）
-opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload
+# 完全卸载（可选；也可运行 sh install.sh --uninstall）
+opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload   # OpenWrt 23.05 / 24.10
+apk del luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload       # OpenWrt 25.12
 # 验证回滚
 nft list table inet xboxdownload 2>&1 | grep -q 'No such file' && echo 'nft clean'
 ls /tmp/dnsmasq*.d/xboxdownload.conf 2>/dev/null || echo 'dnsmasq clean'
@@ -418,7 +460,8 @@ ls /tmp/dnsmasq*.d/xboxdownload.conf 2>/dev/null || echo 'dnsmasq clean'
 ## 停用与卸载
 
 - 临时停用：在 LuCI 取消 **启用服务** 并应用，或执行 `/etc/init.d/xboxdownload stop`。
-- 卸载：`opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload`。`/etc/xboxdownload/` 中的自定义 IP 列表保留，确认不再需要后可手动删除。
+- 一键卸载：运行 `sh install.sh --uninstall`（自动识别 `apk` / `opkg` 或静态二进制安装方式并清理缓存）。
+- 手动卸载：`opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload`（23.05 / 24.10）或 `apk del luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload`（25.12）。`/etc/config/xboxdownload` 与 `/etc/xboxdownload/` 中的自定义 IP 列表会保留，确认不再需要后可手动删除。
 
 ## 隐私声明
 
@@ -448,16 +491,16 @@ ls /tmp/dnsmasq*.d/xboxdownload.conf 2>/dev/null || echo 'dnsmasq clean'
 </details>
 
 <details>
-<summary>已经在用 SmartDNS / AdGuardHome / OpenClash，还能用吗？</summary>
+<summary>已经在用 SmartDNS / AdGuardHome / OpenClash / ShellCrash，还能用吗？</summary>
 
-可以。插件不修改它们的配置。dnsmasq 仍是 LAN 客户端的 DNS 入口时，用默认的自动分流；如果客户端直接使用 AdGuardHome 等其他 DNS，可切换到手动模式并复制生成的规则。具体拓扑见[部署案例](docs/CASES.md)。
+可以。插件不修改它们的配置。dnsmasq 仍是 LAN 客户端的 DNS 入口时，用默认的自动分流；如果客户端直接使用 AdGuardHome 等其他 DNS，可切换到手动模式并复制生成的规则。关于 OpenClash / Mihomo 与 ShellCrash / sing-box 的 FakeIP 排除、零流量损耗直连以及封面/鉴权分流参考片段，见[部署案例（透明代理共存指引）](docs/CASES.md#透明代理共存规则参考openclash--mihomo--shellcrash--sing-box)。
 
 </details>
 
 <details>
-<summary>支持 OpenWrt 25.x（apk 包管理器）吗？</summary>
+<summary>支持 OpenWrt 25.12（apk 包管理器）吗？</summary>
 
-目前发布的是 `.ipk` 包，适用于使用 opkg 的 23.05 / 24.10。更新的固件可尝试手动部署静态二进制。
+支持。发布工作流已同时基于 OpenWrt 23.05 SDK 构建 `.ipk` 与基于 OpenWrt 25.12 SDK 构建 `.apk`（四大架构 + `all` LuCI 包）；`install.sh` 会自动识别 `apk` 并安装匹配包，若安装较早的未含 `.apk` 版本也会自动回退到静态二进制部署。
 
 </details>
 

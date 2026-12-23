@@ -9,7 +9,7 @@
   <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/kamingchan/XboxDownloadOpenWrt/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/releases"><img src="https://img.shields.io/github/v/release/kamingchan/XboxDownloadOpenWrt?style=flat-square" alt="GitHub Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later" /></a>
-  <img src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?style=flat-square&logo=openwrt&logoColor=white" alt="OpenWrt 23.05 | 24.10" />
+  <img src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%2025.12-00B5E2?style=flat-square&logo=openwrt&logoColor=white" alt="OpenWrt 23.05 | 24.10 | 25.12" />
   <img src="https://img.shields.io/badge/daemon-Rust-orange?style=flat-square&logo=rust" alt="Rust" />
 </p>
 <p>
@@ -115,8 +115,8 @@ The original [XboxDownload](https://github.com/skydevil88/XboxDownload) offers a
 
 - `upstream_dns` defaults to empty: startup prefers a global dnsmasq `server=` entry (such as local SmartDNS on a non-53 port), then a WAN DNS server, and finally `223.5.5.5:53`. LuCI previews the detected choice and accepts manual overrides.
 - Both startup checks and suggestions enforce the same all-interface loop guard (canonicalizing IPv4-mapped IPv6 addresses), rejecting any endpoint pointing at the listener or any router address on port 53.
-- Automatically discovers active `dnsmasq` `conf-dir` layouts on OpenWrt 23.05 (`/tmp/dnsmasq.d`) and 24.10 (`/tmp/dnsmasq.<cfg>.d`), including multi-instance setups and derivatives like FriendlyWrt and ImmortalWrt.
-- Custom IP lists live in `/etc/xboxdownload/` and are registered in `keep.d` by the IPK so they survive sysupgrade.
+- Automatically discovers active `dnsmasq` `conf-dir` layouts on OpenWrt 23.05 (`/tmp/dnsmasq.d`) and 24.10 / 25.12 (`/tmp/dnsmasq.<cfg>.d`), including multi-instance setups and derivatives like FriendlyWrt and ImmortalWrt.
+- Custom IP lists live in `/etc/xboxdownload/` and are registered in `keep.d` by the package so they survive sysupgrade.
 
 </details>
 
@@ -205,11 +205,11 @@ The full domain list, UCI options, runtime JSON and ubus API are documented in t
 
 | Item | Requirement |
 | :--- | :--- |
-| Firmware | OpenWrt 23.05 / 24.10 (`opkg` and `.ipk`), and derivatives such as FriendlyWrt and ImmortalWrt; fw4 (nftables) firewall required |
+| Firmware | OpenWrt 23.05 / 24.10 (`opkg` / `.ipk`) and 25.12 (`apk` / `.apk`), plus derivatives such as FriendlyWrt and ImmortalWrt; fw4 (nftables) firewall required |
 | Dependencies | `nftables` (shipped with fw4 firmware), `kmod-nft-nat`, `ca-bundle`; the LuCI app needs `luci-base` (which provides `ucode`) |
 | Clients | Must use the DNS server handed out by the router; DoH / DoT enabled on a device or browser bypasses forwarding |
 
-Releases include core packages and static binaries for the architectures below. The LuCI app and Chinese language pack are `all` packages that work everywhere.
+Releases include core packages (`.ipk` / `.apk`) and static binaries for the architectures below. The LuCI app and Chinese language pack are architecture-independent (`_all.ipk` / `_all.apk`) and work everywhere.
 
 | `uname -m` | Typical devices | Release package arch | Static binary |
 | :--- | :--- | :--- | :--- |
@@ -218,28 +218,69 @@ Releases include core packages and static binaries for the architectures below. 
 | `armv7l` | IPQ40xx and other ARMv7 hard-float routers | `arm_cortex-a7_neon-vfpv4` | `xboxdownloadd-armv7-unknown-linux-musleabihf` |
 | `mips` (little-endian MT7621) | MT7621 routers | `mipsel_24kc` | `xboxdownloadd-mipsel-unknown-linux-musl` |
 
-Run `opkg print-architecture` to see which package architectures your firmware accepts. If the release architecture is missing (for example an ARM64 device that lists `aarch64_cortex-a53`), the CPU instruction set is the same but the package label differs: use the [static binary deployment](#option-2-deploy-the-static-binary-manually) below, or build with the SDK for your target as described in the [development guide](docs/DEVELOPMENT.md). Big-endian MIPS (such as ath79) has no release package yet.
+Run `opkg print-architecture` (23.05 / 24.10) or `apk --print-arch` (25.12) to see which package architectures your firmware accepts. If the release architecture is missing (for example an ARM64 device that lists `aarch64_cortex-a53`), the CPU instruction set is the same but the package label differs: the one-line `install.sh` script automatically falls back to the static binary path, or you can use [manual static binary deployment](#option-3-deploy-the-static-binary-manually) below or build with the SDK for your target as described in the [development guide](docs/DEVELOPMENT.md). Big-endian MIPS (such as ath79) has no release package yet.
 
 ## Installation
 
-### Option 1: install IPK packages (recommended)
+### Option 1: One-line automatic installer (recommended)
 
-1. From the [Releases](https://github.com/kamingchan/XboxDownloadOpenWrt/releases) page, download matching versions of:
-   - the core package `xboxdownload_<version>_<package-arch>.ipk`
-   - the LuCI app `luci-app-xboxdownload_<version>_all.ipk`
-   - optionally the Chinese language pack `luci-i18n-xboxdownload-zh-cn_<version>_all.ipk`
-
-   Verify the files against the release `SHA256SUMS`.
-2. Upload them to `/tmp` on the router and run the following in the router's SSH session (replace `<package-arch>` with the value from the table above):
+Run this in the router's SSH session. The script detects `apk` (OpenWrt 25.12) or `opkg` (OpenWrt 23.05 / 24.10) and the package architecture, verifies `SHA256SUMS` before installing the core package, LuCI app and Simplified Chinese pack, and automatically falls back to the static binary when no matching package exists for a release or architecture label:
 
 ```sh
+script=$(mktemp /tmp/xbd-install.XXXXXX) &&
+curl -fsSL -o "$script" https://raw.githubusercontent.com/kamingchan/XboxDownloadOpenWrt/main/install.sh &&
+sh "$script" && rm -f "$script"
+```
+
+<details>
+<summary><b>Common options (mirror, dry-run, core-only, uninstall)</b></summary>
+
+```sh
+# Preview detected package manager, architecture, files and actions without writing
+sh "$script" --dry-run
+
+# Use a GitHub download proxy prefix (replace with a mirror you trust)
+sh "$script" --mirror https://gh-proxy.com/
+
+# Pin a version, skip the Chinese pack, or install core daemon only (no LuCI)
+sh "$script" --version v0.1.0 --no-zh
+sh "$script" --no-luci
+
+# Clean uninstall (preserves /etc/config/xboxdownload and /etc/xboxdownload/)
+sh "$script" --uninstall
+```
+
+If `curl` is not installed on the router, replace `curl -fsSL -o "$script"` with `uclient-fetch -O "$script"` or `wget -qO "$script"`. The script never touches WAN, `/etc/config/network`, `/etc/config/uhttpd`, `fw4`, `kernel`, or existing `kmod-*` packages.
+
+</details>
+
+### Option 2: Install IPK / APK packages manually
+
+1. From the [Releases](https://github.com/kamingchan/XboxDownloadOpenWrt/releases) page, download matching versions of:
+   - the core package `xboxdownload_<version>_<package-arch>.ipk` (or `.apk`)
+   - the LuCI app `luci-app-xboxdownload_<version>_all.ipk` (or `.apk`)
+   - optionally the Chinese language pack `luci-i18n-xboxdownload-zh-cn_<version>_all.ipk` (or `.apk`)
+
+   Verify the files against the release `SHA256SUMS`.
+2. Upload them to `/tmp` on the router and run the commands for your package manager in the router's SSH session (replace `<package-arch>` with the value from the table above):
+
+```sh
+# OpenWrt 23.05 / 24.10 (opkg)
 opkg update
 opkg install /tmp/xboxdownload_*_<package-arch>.ipk /tmp/luci-app-xboxdownload_*_all.ipk
 opkg install /tmp/luci-i18n-xboxdownload-zh-cn_*_all.ipk   # optional: Chinese UI
 /etc/init.d/rpcd reload
 ```
 
-### Option 2: deploy the static binary manually
+```sh
+# OpenWrt 25.12 (apk)
+apk update
+apk add --allow-untrusted /tmp/xboxdownload_*_<package-arch>.apk /tmp/luci-app-xboxdownload_*_all.apk
+apk add --allow-untrusted /tmp/luci-i18n-xboxdownload-zh-cn_*_all.apk   # optional: Chinese UI
+/etc/init.d/rpcd reload
+```
+
+### Option 3: Deploy the static binary manually
 
 Use this when the package architecture label does not match or you prefer not to use opkg. On your computer, download `xboxdownloadd-<target-triple>` for your architecture and check out the source at the **same tag** (it provides `data/` and the scripts under `openwrt/`). From the repository root:
 
@@ -321,9 +362,9 @@ logread -e xboxdownload
 ### 1. Preflight checks
 
 ```sh
-cat /etc/openwrt_release                     # DISTRIB_RELEASE should be 23.05.x or 24.10.x
+cat /etc/openwrt_release                     # DISTRIB_RELEASE should be 23.05.x, 24.10.x or 25.12.x
 uname -m                                     # aarch64 / x86_64 / armv7l / mips
-opkg print-architecture                      # accepted package architectures
+apk --print-arch 2>/dev/null || opkg print-architecture   # accepted package architectures
 command -v nft fw4 ucode jsonfilter          # all four should exist (ucode comes with LuCI)
 ls /var/etc/dnsmasq.conf.*                   # at least one running dnsmasq instance
 ubus call network.interface.lan status | jsonfilter -e '@.l3_device' -e '@["ipv4-address"][0].address'
@@ -333,16 +374,16 @@ df -h /overlay                               # more than 4 MB free
 
 ### 2. Architecture mapping
 
-| `uname -m` | `opkg print-architecture` contains | Use |
+| `uname -m` | `apk --print-arch` / `opkg print-architecture` contains | Use |
 | :--- | :--- | :--- |
-| `aarch64` | `aarch64_generic` | `xboxdownload_*_aarch64_generic.ipk` |
-| `aarch64` | another `aarch64_*` | manual deployment of `xboxdownloadd-aarch64-unknown-linux-musl` |
-| `x86_64` | `x86_64` | `xboxdownload_*_x86_64.ipk` |
-| `armv7l` | `arm_cortex-a7_neon-vfpv4` | `xboxdownload_*_arm_cortex-a7_neon-vfpv4.ipk` |
-| `armv7l` | another hard-float `arm_*` | manual deployment of `xboxdownloadd-armv7-unknown-linux-musleabihf` |
-| `mips` | `mipsel_24kc` | `xboxdownload_*_mipsel_24kc.ipk` |
+| `aarch64` | `aarch64_generic` | `xboxdownload_*_aarch64_generic.{ipk,apk}` |
+| `aarch64` | another `aarch64_*` | static binary `xboxdownloadd-aarch64-unknown-linux-musl` |
+| `x86_64` | `x86_64` | `xboxdownload_*_x86_64.{ipk,apk}` |
+| `armv7l` | `arm_cortex-a7_neon-vfpv4` | `xboxdownload_*_arm_cortex-a7_neon-vfpv4.{ipk,apk}` |
+| `armv7l` | another hard-float `arm_*` | static binary `xboxdownloadd-armv7-unknown-linux-musleabihf` |
+| `mips` | `mipsel_24kc` | `xboxdownload_*_mipsel_24kc.{ipk,apk}` |
 
-The LuCI app and the Chinese pack are always the `_all.ipk` files. Installation steps are under [Installation](#installation).
+The LuCI app and the Chinese pack are always the `_all.{ipk,apk}` files. You can preview with `install.sh --dry-run` and install with `install.sh`; full steps are under [Installation](#installation).
 
 ### 3. Minimal UCI configuration
 
@@ -391,8 +432,9 @@ On a LAN client (optional, requires the user): `curl -sD - -o /dev/null http://x
 /etc/init.d/xboxdownload stop          # removes alias IP, nftables table and dnsmasq fragment
 /etc/init.d/xboxdownload disable
 uci set xboxdownload.main.enabled='0' && uci commit xboxdownload
-# Full removal (optional)
-opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload
+# Full removal (optional; or run sh install.sh --uninstall)
+opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload   # OpenWrt 23.05 / 24.10
+apk del luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload       # OpenWrt 25.12
 # Verify the rollback
 nft list table inet xboxdownload 2>&1 | grep -q 'No such file' && echo 'nft clean'
 ls /tmp/dnsmasq*.d/xboxdownload.conf 2>/dev/null || echo 'dnsmasq clean'
@@ -418,7 +460,8 @@ If the self-check passes but real clients are not redirected, run `nslookup xvcf
 ## Disable and uninstall
 
 - Temporarily disable: untick **Enable service** in LuCI and apply, or run `/etc/init.d/xboxdownload stop`.
-- Uninstall: `opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload`. Custom IP lists in `/etc/xboxdownload/` are kept; delete them manually when no longer needed.
+- One-line uninstall: run `sh install.sh --uninstall` (automatically handles `apk`, `opkg`, or manual static-binary installs and clears LuCI cache).
+- Manual uninstall: `opkg remove luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload` (23.05 / 24.10) or `apk del luci-i18n-xboxdownload-zh-cn luci-app-xboxdownload xboxdownload` (25.12). `/etc/config/xboxdownload` and custom IP lists in `/etc/xboxdownload/` are kept; delete them manually when no longer needed.
 
 ## Privacy
 
@@ -448,16 +491,16 @@ No. The default mode uses a dedicated LAN `/32` alias IP, and only port 80 traff
 </details>
 
 <details>
-<summary>I already use SmartDNS / AdGuardHome / OpenClash. Will it still work?</summary>
+<summary>I already use SmartDNS / AdGuardHome / OpenClash / ShellCrash. Will it still work?</summary>
 
-Yes. Their configuration is never modified. When dnsmasq remains the DNS entry point for LAN clients, use the default automatic forwarding. If clients talk to AdGuardHome or another DNS directly, switch to manual mode and copy the generated rules. See the [deployment cases](docs/CASES.md) for specific topologies.
+Yes. Their configuration is never modified. When dnsmasq remains the DNS entry point for LAN clients, use the default automatic forwarding. If clients talk to AdGuardHome or another DNS directly, switch to manual mode and copy the generated rules. For OpenClash / Mihomo and ShellCrash / sing-box FakeIP exclusions, zero-proxy-traffic direct download rules and optional cover/auth snippets, see the [deployment cases (transparent proxy coexistence)](docs/CASES.md#case-3-main-router-plus-side-router-transparent-proxy--openclash--sing-box).
 
 </details>
 
 <details>
-<summary>Is OpenWrt 25.x (apk package manager) supported?</summary>
+<summary>Is OpenWrt 25.12 (apk package manager) supported?</summary>
 
-Releases currently ship `.ipk` packages for opkg-based 23.05 and 24.10. On newer firmware you can try the manual static binary deployment.
+Yes. The release workflow builds both OpenWrt 23.05 `.ipk` and OpenWrt 25.12 `.apk` packages (for all four architectures plus `all` LuCI packages). `install.sh` automatically detects `apk` and installs matching `.apk` packages, falling back to static-binary deployment for earlier releases without `.apk` assets.
 
 </details>
 
