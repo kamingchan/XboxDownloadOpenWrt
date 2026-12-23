@@ -1,32 +1,55 @@
-# XboxDownloadOpenWrt
+<div align="center">
 
-**An OpenWrt LuCI plugin that speeds up Xbox and Microsoft Store downloads: the router tests CDN nodes, picks the fastest one and forwards only the download hostnames, with no setup on your consoles or PCs.**
+<img src="docs/assets/banner.svg" alt="XboxDownloadOpenWrt" width="100%" />
 
-[简体中文](README.md) · [English](README_EN.md) · [Architecture & API contract](docs/ARCHITECTURE.md) · [Deployment cases](docs/CASES.md) · [Development guide](docs/DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md)
+<h3>Xbox &amp; Microsoft Store Download Acceleration on OpenWrt</h3>
+<p><strong>Single Static Rust Daemon · Zero Client Setup · Port 80 Untouched · Set-and-Forget Auto Speedtest</strong></p>
 
-[![CI](https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml/badge.svg)](https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/kamingchan/XboxDownloadOpenWrt)](https://github.com/kamingchan/XboxDownloadOpenWrt/releases)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
-![OpenWrt 23.05 | 24.10](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?logo=openwrt&logoColor=white)
-![Rust](https://img.shields.io/badge/daemon-Rust-orange?logo=rust)
-![LuCI](https://img.shields.io/badge/UI-LuCI%20JS-2c3e50)
-![Zero Telemetry](https://img.shields.io/badge/telemetry-zero-brightgreen)
+<p>
+  <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/kamingchan/XboxDownloadOpenWrt/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/releases"><img src="https://img.shields.io/github/v/release/kamingchan/XboxDownloadOpenWrt?style=flat-square" alt="GitHub Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later" /></a>
+  <img src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?style=flat-square&logo=openwrt&logoColor=white" alt="OpenWrt 23.05 | 24.10" />
+  <img src="https://img.shields.io/badge/daemon-Rust-orange?style=flat-square&logo=rust" alt="Rust" />
+</p>
+<p>
+  <img src="https://img.shields.io/badge/UI-LuCI%20JS-2c3e50?style=flat-square" alt="LuCI" />
+  <img src="https://img.shields.io/badge/binary-~2.2%20MB-0ea5e9?style=flat-square" alt="Binary ~2.2 MB" />
+  <img src="https://img.shields.io/badge/RAM-~3%20MB-10b981?style=flat-square" alt="RAM ~3 MB" />
+  <img src="https://img.shields.io/badge/speedtest-auto-8b5cf6?style=flat-square" alt="Auto Speedtest" />
+  <img src="https://img.shields.io/badge/telemetry-zero-brightgreen?style=flat-square" alt="Zero Telemetry" />
+</p>
 
-XboxDownloadOpenWrt brings the domain rules, speed-testing approach and IP databases of [XboxDownload](https://github.com/skydevil88/XboxDownload) to an OpenWrt router, as a standalone Rust daemon plus a LuCI app. Downloads from Xbox Series X|S, Xbox One, the Xbox App on Windows, Microsoft Store and PC Game Pass are steered to the fastest measured CDN node in mainland China, as long as the device uses the router for DNS. Your existing dnsmasq, SmartDNS, AdGuardHome, fw4 firewall and uhttpd web interface stay untouched.
+<p>
+  <a href="README.md">简体中文</a> · <a href="README_EN.md"><strong>English</strong></a>
+  &nbsp;|&nbsp;
+  <a href="#why-xboxdownloadopenwrt">Highlights</a> ·
+  <a href="#comparison-of-router-approaches">Comparison</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#how-it-works">Architecture</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="#quick-deployment-for-ai-agents">AI Agent Guide</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
 
-## Highlights
+</div>
 
-- **One router for the whole household**: no DNS changes on consoles or PCs and no PC that must stay on.
-- **Lightweight**: a single statically linked Rust binary (about 2.2 MB for the aarch64 release) using pure-Rust `rustls`, with no OpenSSL dependency.
-- **Non-invasive**: does not take port 80 from uhttpd and does not rewrite fw4, SmartDNS or AdGuardHome configuration. Only exact Xbox download hostnames are forwarded.
-- **Automatic node selection**: two-stage speed test (TCP pre-filter, then HTTP Range download), scheduled re-tests during quiet periods, switches only when clearly faster and keeps the current node if a run fails.
-- **Visual control**: a responsive LuCI panel for desktop and phone with upstream DNS detection, free LAN address suggestion, redirect logs and a one-click 7-step end-to-end check.
-- **Privacy**: zero telemetry. Speed-test results, node IPs and access logs are never reported anywhere.
+XboxDownloadOpenWrt brings the domain rules, speed-testing approach and IP databases of [XboxDownload](https://github.com/skydevil88/XboxDownload) to an OpenWrt router as a standalone static Rust daemon plus a LuCI app. Downloads from Xbox Series X|S, Xbox One, the Xbox App on Windows, Microsoft Store and PC Game Pass are steered to the fastest measured CDN node in mainland China whenever a device uses the router for DNS. Your existing dnsmasq, SmartDNS, AdGuardHome, fw4 firewall and uhttpd web interface stay untouched.
+
+## Why XboxDownloadOpenWrt
+
+1. **Single static Rust daemon**: about 2.2 MB static musl binary (aarch64 release) using about 3 MB resident RAM, bundling DNS, HTTP 302, concurrent speed tests, scheduler and control socket with pure-Rust `rustls` — zero `OpenSSL`, `curl`, `lighttpd`, `nginx` or `util-linux flock` dependencies.
+2. **True set-and-forget automatic node selection**: scheduled upstream IP list sync, two-stage concurrent TCP pre-filter plus HTTP Range throughput test, and same-batch comparison of the current node against new candidates; switches only when ≥20% faster (or early if failed / below 5 MB/s), defers during active downloads, and keeps the current node if a run fails.
+3. **Whole-home zero config · Port 80 free · No port-53 NAT**: an exact-hostname `dnsmasq` forwarding fragment (groups without a selected IP are never hijacked, so Windows Update stays untouched) serves every console and PC on the LAN with no device IP registration required, coexists cleanly with SmartDNS, AdGuardHome, OpenClash and ShellCrash, follows the existing upstream DNS with all-interface loop protection, and removes every trace on stop.
+4. **7-step live-path end-to-end self-check**: one click in LuCI verifies daemon DNS, both HTTP 302 redirect types, real resolution through `dnsmasq:53` and real redirection through the alias IP `:80` DNAT.
+5. **Dual mode for simplicity or full control**: automatic `dnsmasq` forwarding by default, plus a `manual` mode that generates exact copy-pasteable rules for SmartDNS, AdGuardHome or dnsmasq.
+6. **Zero telemetry and hardened engineering**: hard-coded runtime paths prevent privilege escalation from LuCI, official OpenWrt SDK static releases cover `aarch64`, `x86_64`, `armv7` and `mipsel`, licensed under `GPL-3.0-or-later`.
 
 ## Contents
 
 - [What it does](#what-it-does)
-- [Comparison with the original approaches](#comparison-with-the-original-approaches)
+- [Comparison of router approaches](#comparison-of-router-approaches)
+- [Screenshots](#screenshots)
 - [How it works](#how-it-works)
 - [Compatibility and architectures](#compatibility-and-architectures)
 - [Installation](#installation)
@@ -50,83 +73,130 @@ The default Xbox CDN routing often sends users in mainland China to congested or
 
 Actual gains depend on your ISP, regional routing and time of day.
 
-## Comparison with the original approaches
+## Comparison of router approaches
 
-| | Original XboxDownload (desktop) | Hand-written hosts / dnsmasq rules on OpenWrt | **XboxDownloadOpenWrt** |
-| :--- | :--- | :--- | :--- |
-| Where it runs | An always-on computer; consoles point their DNS at it | Router | Router; every LAN device benefits |
-| Console / PC setup | Change DNS or hosts on each device | None | None, just use the router DNS |
-| Node selection | Manual speed test in the desktop app | Find IPs by hand and update them manually | Automatic background tests with hysteresis and failure fallback |
-| Port 80 and web UI | Occupies port 80 on the computer | You must handle the HTTP redirect yourself | LAN `/32` alias IP + dedicated nftables DNAT; uhttpd keeps port 80 |
-| Impact on the network | Depends on the computer's DNS service | Broad rules can break Windows Update and other traffic | Exact hostnames only; groups without a selected IP are not taken over, so Windows Update keeps using the existing resolver chain |
-| SmartDNS / AdGuardHome / OpenClash | Not applicable | Manual coordination | Their configuration is never modified; the plugin follows local SmartDNS when dnsmasq uses it as its upstream |
-| IPv6 | Depends on settings | AAAA must be blocked by hand | IPv4 / IPv6 / dual stack per group; records that could bypass the chosen node are suppressed |
-| Footprint | Resident desktop application | No extra process | About 2.2 MB static Rust binary, near-zero idle CPU |
-| Verification | Manual observation | Manual `nslookup` | One-click 7-step live-path self-check plus redirect log |
+An objective comparison by architectural style so you can pick what fits your network:
 
-The original XboxDownload offers a broader toolset (for example more platforms and desktop utilities). This project focuses on one scenario, router-side download forwarding and node selection for Xbox and Microsoft Store, and is grateful for the original rules and data.
+| Dimension | Original XboxDownload (Desktop) | Script + Lighttpd / Proxy Template | Shell + Multi-process / Per-device Port-53 NAT | **XboxDownloadOpenWrt (Single Static Rust Daemon)** |
+| :--- | :--- | :--- | :--- | :--- |
+| Runtime & dependencies | Desktop app on an always-on computer | Relies on `lighttpd` / `nginx`, `curl`, script runtimes, etc. | Multiple shell scripts wiring external DNS / HTTP / probe binaries | Single static musl binary `xboxdownloadd` + `rustls`; core package only depends on `nftables`, `kmod-nft-nat`, `ca-bundle` |
+| Memory / process footprint | Resident desktop application | Multiple resident service daemons | Multiple processes plus frequent subshell spawns | ~2.2 MB binary, ~3 MB resident RAM, single async process, near-zero idle CPU |
+| Device coverage & setup | Point each console's DNS at the computer | Usually requires maintaining rules or templates by hand | Often requires listing each target device IP / MAC | Every console and PC using the router DNS works automatically with zero client setup |
+| Port 80 & port 53 intrusion | Occupies port 80 on the computer | Often conflicts with uhttpd on port 80 or moves the web UI | Per-device port-53 NAT hijacking can clash with existing DNS stacks | Port 80 stays free (LAN `/32` alias IP + dedicated nftables DNAT) and no port-53 NAT (exact `dnsmasq` fragment); removed cleanly on stop |
+| Speed testing & auto-selection | Manual test in the desktop UI | Requires custom cron jobs and config rewrites | Depends on script; often lacks hysteresis or active-download deferral | Built-in two-stage test + scheduler: same-batch comparison, ≥20% switch threshold, early replace <5 MB/s, defers active downloads, keeps old IP on failure |
+| Windows Update & proxy coexistence | Depends on desktop DNS rules | Broad rules or template edits can break OS updates and need manual proxy tuning | Port-53 NAT can bypass SmartDNS / AdGuardHome / OpenClash | Unconfigured groups are never hijacked so Windows Update keeps its resolver chain; existing plugins stay untouched and local upstreams are followed automatically |
+| IPv6 handling | Depends on desktop settings | Manual AAAA blocking rules | Often requires global or manual IPv6 filtering | Per-group `ipv4` / `ipv6` / `dual` with empty `NOERROR` suppression for non-target records, plus optional per-MAC block |
+| End-to-end verification | Manual observation | Manual `nslookup` / `curl` | Usually only checks if a process is running | One-click 7-step live-path self-check (including `dnsmasq:53` and alias IP `:80` DNAT) plus in-memory redirect log |
 
-### Advantages in detail
+The original [XboxDownload](https://github.com/skydevil88/XboxDownload) offers a broader toolset (such as more platforms and desktop utilities). This project focuses strictly on low-friction, router-side download forwarding and automatic node selection for Xbox and Microsoft Store, and thanks the upstream authors and maintainers for the rules and IP databases.
+
+### Technical details
 
 <details>
-<summary><b>A single static Rust daemon</b></summary>
+<summary><b>Compact build and zero extra runtime dependencies</b></summary>
 
-- One `xboxdownloadd` binary provides DNS, HTTP 302, speed tests, scheduling and the local control interface. It is statically linked against musl with no runtime library dependencies.
-- HTTPS uses `rustls` with bundled WebPKI roots, without OpenSSL. `rpcd` calls `xboxdownloadd ctl` directly, so socat, python3 or `nc -U` are not needed.
-- Release builds use `opt-level = "z"`, LTO and strip to suit routers with small flash.
+- Release builds enable `opt-level = "z"`, LTO, `strip` and `panic = "abort"` to fit small-flash routers comfortably.
+- HTTPS speed tests and IP list sync use `rustls` with bundled WebPKI roots; `rpcd` invokes `xboxdownloadd ctl` directly over the Unix socket, avoiding `socat`, `python3` or `nc -U`.
+- Locking polls `flock -n`, which stock BusyBox `flock` provides, avoiding package conflicts with `util-linux flock`.
 
 </details>
 
 <details>
-<summary><b>Non-invasive router integration</b></summary>
+<summary><b>Non-invasive integration and exact domain scope</b></summary>
 
-- **Port 80 stays free**: by default a `/32` alias IP is added to the LAN interface, and only traffic to that address on port 80 is DNATed to the daemon on port 18080, inside a dedicated `table inet xboxdownload`. uhttpd and the LuCI login page are unaffected.
-- **Existing configuration is left alone**: `/etc/config/uhttpd`, the fw4 main table, SmartDNS and AdGuardHome configuration are never rewritten. dnsmasq integration is a single temporary fragment, `xboxdownload.conf`.
-- **Exact matching**: only 12 download redirect hosts, 4 SRV fallback hosts and the `.cn` download hosts of groups with a selected node are matched, never broad wildcards such as `xboxlive.com`.
-- **No premature takeover**: a CDN group is forwarded only after it has a usable IP (or an enabled Akamai fallback). Until then, Windows Update and other requests keep using your SmartDNS or OpenClash resolver chain.
-- **Clean exit**: stopping the service removes the alias IP, its nftables table and the dnsmasq fragment. dnsmasq restarts once only when the fragment is added, changed or removed; routine node switches just send `SIGHUP` to flush the cache.
+- Matches only 12 download redirect hosts (10 core + 2 legacy `dlassets`), 4 SRV fallback hosts and the `.cn` download hosts of CDN groups that already have a selected IP (or enabled Akamai fallback) — never broad wildcards like `xboxlive.com`.
+- All firewall rules (DNAT and optional per-MAC IPv6 block) live inside an isolated `table inet xboxdownload`, leaving `/etc/config/uhttpd`, the fw4 main table, SmartDNS and AdGuardHome untouched.
+- `dnsmasq` restarts once only when the fragment is added, modified or removed; routine node switches send `SIGHUP` to flush cache without interrupting active queries.
 
 </details>
 
 <details>
-<summary><b>Automation and user experience</b></summary>
+<summary><b>Upstream detection, firmware portability and upgrades</b></summary>
 
-- **Responsive LuCI panel**: Overview, Node speed test and Settings pages that work in desktop and phone browsers, with a Simplified Chinese translation.
-- **Automatic upstream DNS**: `upstream_dns` is empty by default. At startup, the service uses a global dnsmasq `server=` entry (such as local SmartDNS on a non-53 port), then a WAN DNS server, and finally `223.5.5.5:53` if neither provides a usable address. LuCI shows the detected upstream and accepts a manual override.
-- **Free LAN address suggestion**: proposes an unused high address in the LAN subnet for the alias IP, checked against `ip addr`, `ip neigh` and ping.
-- **Two-stage speed test**: concurrent TCP latency pre-filtering, then real HTTP Range downloads from the shortlisted nodes. The current node is measured in the same batch as the candidates so results are comparable. IPv4, IPv6 and dual stack are supported, with filters by ISP, region or note.
-- **Smart scheduled switching**: every 12 hours by default, preferably at 04:00 local time; deferred if downloads happened in the last 15 minutes; a new node must be at least 20% faster; a failed node or one below 5 MB/s is replaced early; a fully failed run keeps the current node.
-- **7-step live-path self-check**: covers daemon DNS (A / AAAA / SRV), both HTTP 302 redirect types, real resolution through dnsmasq on port 53 and the real redirect through the alias IP DNAT on port 80.
+- `upstream_dns` defaults to empty: startup prefers a global dnsmasq `server=` entry (such as local SmartDNS on a non-53 port), then a WAN DNS server, and finally `223.5.5.5:53`. LuCI previews the detected choice and accepts manual overrides.
+- Both startup checks and suggestions enforce the same all-interface loop guard (canonicalizing IPv4-mapped IPv6 addresses), rejecting any endpoint pointing at the listener or any router address on port 53.
+- Automatically discovers active `dnsmasq` `conf-dir` layouts on OpenWrt 23.05 (`/tmp/dnsmasq.d`) and 24.10 (`/tmp/dnsmasq.<cfg>.d`), including multi-instance setups and derivatives like FriendlyWrt and ImmortalWrt.
+- Custom IP lists live in `/etc/xboxdownload/` and are registered in `keep.d` by the IPK so they survive sysupgrade.
 
 </details>
 
-<details>
-<summary><b>Security, privacy and compatibility</b></summary>
+## Screenshots
 
-- **Zero telemetry**: nothing is collected or reported. See [Privacy](#privacy).
-- **Hard-coded runtime paths**: the control socket, data, cache and hook paths are fixed in the binary and init script rather than read from UCI, so LuCI users cannot redirect them to escalate privileges.
-- **DNS loop protection on every interface**: at start-up the upstream is compared with all router interface addresses (including IPv4-mapped IPv6 spellings), and looping configurations are rejected.
-- **BusyBox compatible**: locks poll `flock -n`, which BusyBox `flock` supports, so the util-linux `flock` package is not required and no package conflict arises.
-- **Multiple firmware versions**: the active dnsmasq `conf-dir` is discovered automatically on OpenWrt 23.05 (`/tmp/dnsmasq.d`) and 24.10 (`/tmp/dnsmasq.<cfg>.d`), including multiple dnsmasq instances. Works on official OpenWrt and derivatives such as FriendlyWrt and ImmortalWrt.
-- **Settings survive upgrades**: custom IP lists live in `/etc/xboxdownload/`, persist across reboots and are registered for sysupgrade backups by the IPK.
+> Screenshots below use anonymized sample data.
 
-</details>
+### Overview and 7-step end-to-end self-check
+
+Shows service status, current selected nodes and speeds for all 4 CDN groups, the 7-step live-path self-check and recent redirect logs.
+
+<img src="docs/screenshots/overview.png" alt="XboxDownloadOpenWrt LuCI Overview page" width="100%" />
+
+### Two-stage node speed test and one-click apply
+
+Runs concurrent TCP pre-filtering followed by HTTP Range throughput tests, reporting latency, speed (MB/s) and HTTP 206 status with filtering, sorting and one-click apply.
+
+<img src="docs/screenshots/speedtest.png" alt="XboxDownloadOpenWrt LuCI Node speed test page" width="100%" />
+
+### Settings and automatic upstream DNS preview
+
+Includes free LAN alias IP suggestion, automatic upstream DNS detection (e.g. local SmartDNS), scheduled speed-test intervals and hysteresis switching policy.
+
+<img src="docs/screenshots/settings.png" alt="XboxDownloadOpenWrt LuCI Settings page" width="100%" />
+
+### Mobile responsive view
+
+Check status, run speed tests and switch nodes right from a phone browser.
+
+<p align="center">
+  <img src="docs/screenshots/mobile.png" alt="XboxDownloadOpenWrt mobile responsive view" width="360" />
+</p>
 
 ## How it works
 
-```text
-Xbox / PC ──DNS──► dnsmasq ──ordinary domains──► existing SmartDNS / AdGuardHome / upstream
-                      └──download and SRV names──► xboxdownloadd :5353
+```mermaid
+flowchart TB
+    client["Xbox / PC (uses router DNS)"]
 
-Xbox / PC ──HTTP:80──► LAN alias IP ──dedicated DNAT──► xboxdownloadd HTTP :18080
-          ◄──302 Location: http://assets1.xboxlive.cn/original-path──┘
-          └──resolve .cn download host──► speed-tested CDN node ──► direct download
+    subgraph dns_plane["Exact DNS forwarding & direct download"]
+        dnsmasq["dnsmasq :53 (fragment xboxdownload.conf)"]
+        upstream["Existing upstream (SmartDNS / AdGuardHome / ISP DNS)"]
+        xbd_dns["xboxdownloadd DNS :5353"]
+        cdn["Selected domestic CDN node"]
+    end
+
+    subgraph http_plane["HTTP 302 redirect (uhttpd keeps port 80)"]
+        alias["LAN /32 alias IP :80"]
+        nft["Isolated table inet xboxdownload (DNAT)"]
+        xbd_http["xboxdownloadd HTTP :18080"]
+    end
+
+    subgraph auto_loop["Unattended background scheduling loop"]
+        sync["Scheduled IP sync (GitHub / jsDelivr / custom)"]
+        test["Two-stage test (TCP pre-filter + HTTP Range)"]
+        policy["Hysteresis & deferral (switch >=20% or <5 MB/s)"]
+    end
+
+    client -->|"DNS query"| dnsmasq
+    dnsmasq -->|"Ordinary domains & unconfigured groups"| upstream
+    dnsmasq -->|"12 redirect + 4 SRV + selected .cn hosts"| xbd_dns
+    xbd_dns -.->|"A = alias IP / AAAA & SRV = empty NOERROR"| client
+
+    client -->|"HTTP :80 (international host)"| alias
+    alias --> nft
+    nft --> xbd_http
+    xbd_http -.->|"302 Location to .cn (same path)"| client
+
+    xbd_dns -.->|".cn = fastest measured node IP"| client
+    client -->|"Direct game download (bypasses router)"| cdn
+
+    sync --> test
+    test --> policy
+    policy -->|"Atomic apply + SIGHUP dnsmasq"| xbd_dns
 ```
 
-- Redirect hosts answer A with the alias IP and empty NOERROR for AAAA, HTTPS and SVCB. The designated SRV fallback hosts receive empty answers so downloads do not fall back to overseas nodes mid-way.
+- Redirect hosts answer `A` with the alias IP and empty `NOERROR` for `AAAA`, `HTTPS` and `SVCB`. The 4 designated SRV fallback hosts receive empty answers so downloads do not fall back to overseas nodes mid-way.
 - Legacy `dlassets` requests are redirected to `dlassets.xboxlive.cn`. The Xbox App uses its own download hosts and has its own group.
 - Four node groups: CN1, CN2, Xbox App and Akamai (Akamai is disabled by default and can serve as a fallback for the other three).
-- Optional manual DNS mode: no dnsmasq fragment is written; LuCI generates SmartDNS, AdGuardHome or dnsmasq rules to copy. Copy them again after a group first gets a node or the set of forwarded groups changes.
+- Optional manual DNS mode: no `dnsmasq` fragment is written; LuCI generates exact SmartDNS, AdGuardHome or dnsmasq rules to copy. Copy them again after a group first gets a node or the set of forwarded groups changes.
 - Optional per-MAC IPv6 block: use it only when a specific device keeps using cached IPv6 routes.
 
 The full domain list, UCI options, runtime JSON and ubus API are documented in the [architecture & API contract](docs/ARCHITECTURE.md).

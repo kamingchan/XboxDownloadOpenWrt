@@ -1,32 +1,55 @@
-# XboxDownloadOpenWrt
+<div align="center">
 
-**OpenWrt 路由器上的 Xbox / Microsoft Store 下载加速插件：在路由器上完成 CDN 测速、选点和 DNS 分流，全家主机和 PC 无需任何设置。**
+<img src="docs/assets/banner.svg" alt="XboxDownloadOpenWrt" width="100%" />
 
-[简体中文](README.md) · [English](README_EN.md) · [架构与接口契约](docs/ARCHITECTURE.md) · [部署案例](docs/CASES.md) · [开发指南](docs/DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md)
+<h3>OpenWrt 路由器上的 Xbox / Microsoft Store 下载加速插件</h3>
+<p><strong>单静态 Rust 守护进程 · 全家零配置 · 不抢 80 端口 · 无人值守自动测速优选</strong></p>
 
-[![CI](https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml/badge.svg)](https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/kamingchan/XboxDownloadOpenWrt)](https://github.com/kamingchan/XboxDownloadOpenWrt/releases)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
-![OpenWrt 23.05 | 24.10](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?logo=openwrt&logoColor=white)
-![Rust](https://img.shields.io/badge/daemon-Rust-orange?logo=rust)
-![LuCI](https://img.shields.io/badge/UI-LuCI%20JS-2c3e50)
-![Zero Telemetry](https://img.shields.io/badge/telemetry-zero-brightgreen)
+<p>
+  <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/kamingchan/XboxDownloadOpenWrt/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://github.com/kamingchan/XboxDownloadOpenWrt/releases"><img src="https://img.shields.io/github/v/release/kamingchan/XboxDownloadOpenWrt?style=flat-square" alt="GitHub Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later" /></a>
+  <img src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?style=flat-square&logo=openwrt&logoColor=white" alt="OpenWrt 23.05 | 24.10" />
+  <img src="https://img.shields.io/badge/daemon-Rust-orange?style=flat-square&logo=rust" alt="Rust" />
+</p>
+<p>
+  <img src="https://img.shields.io/badge/UI-LuCI%20JS-2c3e50?style=flat-square" alt="LuCI" />
+  <img src="https://img.shields.io/badge/binary-~2.2%20MB-0ea5e9?style=flat-square" alt="Binary ~2.2 MB" />
+  <img src="https://img.shields.io/badge/RAM-~3%20MB-10b981?style=flat-square" alt="RAM ~3 MB" />
+  <img src="https://img.shields.io/badge/speedtest-auto-8b5cf6?style=flat-square" alt="Auto Speedtest" />
+  <img src="https://img.shields.io/badge/telemetry-zero-brightgreen?style=flat-square" alt="Zero Telemetry" />
+</p>
 
-XboxDownloadOpenWrt 把 [XboxDownload](https://github.com/skydevil88/XboxDownload) 的域名规则、测速思路和 IP 数据库搬到 OpenWrt 路由器上，以一个独立的 Rust 守护进程 + LuCI 插件运行。Xbox Series X|S、Xbox One、Windows PC 上的 Xbox App、Microsoft Store 和 PC Game Pass 下载，只要使用路由器 DNS，就会被引导到实测更快的国内 CDN 节点；路由器原有的 dnsmasq、SmartDNS、AdGuardHome、fw4 防火墙和 uhttpd 管理页面保持原样。
+<p>
+  <a href="README.md"><strong>简体中文</strong></a> · <a href="README_EN.md">English</a>
+  &nbsp;|&nbsp;
+  <a href="#为什么选择-xboxdownloadopenwrt">核心优势</a> ·
+  <a href="#路由器方案流派对比">方案对比</a> ·
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#工作原理">架构原理</a> ·
+  <a href="#安装">快速安装</a> ·
+  <a href="#给-ai-agent-的快速部署指南">AI Agent 部署</a> ·
+  <a href="#隐私声明">隐私声明</a>
+</p>
 
-## 核心亮点
+</div>
 
-- **一台路由器服务全家**：Xbox 主机和 PC 不用改 DNS、不用常开电脑，接入 LAN 即生效。
-- **轻量**：单个静态链接的 Rust 程序（aarch64 发布版约 2.2 MB），TLS 使用纯 Rust 的 `rustls`，不依赖 OpenSSL。
-- **零侵入**：不占用 uhttpd 的 80 端口，不修改 fw4、SmartDNS、AdGuardHome 配置；只接管 Xbox 下载相关的精确域名。
-- **自动选点**：两阶段测速（TCP 预筛 + HTTP Range 实测），空闲时定时复测，更快才切换，失败保留原节点。
-- **可视化**：适配桌面和手机的 LuCI 面板，支持上游 DNS 自动检测、空闲 LAN 地址推荐、命中日志和一键 7 项端到端自检。
-- **隐私**：零遥测，不上报任何测速结果、节点 IP 或访问日志。
+XboxDownloadOpenWrt 把 [XboxDownload](https://github.com/skydevil88/XboxDownload) 的域名规则、测速思路和 IP 数据库搬到 OpenWrt 路由器上，以一个独立的静态 Rust 守护进程 + LuCI 插件运行。Xbox Series X|S、Xbox One、Windows PC 上的 Xbox App、Microsoft Store 和 PC Game Pass 下载，只要使用路由器 DNS，就会被引导到实测更快的国内 CDN 节点；路由器原有的 dnsmasq、SmartDNS、AdGuardHome、fw4 防火墙和 uhttpd 管理页面保持原样。
+
+## 为什么选择 XboxDownloadOpenWrt
+
+1. **单二进制 Rust 守护进程**：aarch64 发布版约 2.2 MB 的静态 musl 二进制、常驻内存约 3 MB，内置 DNS、HTTP 302、并发测速、调度器与本地控制接口；TLS 使用纯 Rust `rustls`，零 `OpenSSL`、`curl`、`lighttpd`、`nginx`、`util-linux flock` 依赖。
+2. **真正「装完忘掉」的无人值守自动测速优选**：定时同步上游 IP 库，执行并发 TCP 预筛 + HTTP Range 真实吞吐双阶段测速，当前节点与新候选同批对比；健康节点快至少 20% 才切换，失效或低于 5 MB/s 时提前替换，下载活跃自动延后，整组失败保留原节点。
+3. **全家不限设备零配置 · 不抢 80 端口 · 不碰 53 端口 NAT**：通过 `dnsmasq` 精确域名委派片段工作（未选 IP 的分组绝不提前劫持，零误伤 Windows Update），LAN 内任意数量主机和 PC 接入即生效、无需登记设备 IP，天然兼容 SmartDNS / AdGuardHome / OpenClash / ShellCrash，并自动跟随现有上游 DNS（带全接口防环路校验）；停止即无痕复原。
+4. **7 项端到端真实链路自检**：LuCI 一键覆盖本地守护进程 DNS、两类 HTTP 302 跳转、经 `dnsmasq:53` 的真实解析，以及经辅助 IP `:80` DNAT 的真实跳转。
+5. **双模式兼顾省心与可控**：默认使用 `dnsmasq` 自动委派，也提供 `manual` 模式一键生成 SmartDNS / AdGuardHome / dnsmasq 精确规则供直接复制。
+6. **零遥测与强工程化底座**：运行时路径硬编码防止 LuCI 配置提权，基于官方 OpenWrt SDK 静态发布 `aarch64` / `x86_64` / `armv7` / `mipsel` 四大架构，采用 `GPL-3.0-or-later` 开源许可。
 
 ## 目录
 
 - [它是做什么的](#它是做什么的)
-- [与原版方案对比](#与原版方案对比)
+- [路由器方案流派对比](#路由器方案流派对比)
+- [界面预览](#界面预览)
 - [工作原理](#工作原理)
 - [兼容性与架构](#兼容性与架构)
 - [安装](#安装)
@@ -50,83 +73,130 @@ Xbox 下载的默认 CDN 调度经常把国内用户分配到拥堵或境外节�
 
 实际加速效果取决于运营商、地区线路和时段。
 
-## 与原版方案对比
+## 路由器方案流派对比
 
-| 对比项 | 原版 XboxDownload（桌面端） | 手动在 OpenWrt 写 hosts / dnsmasq 规则 | **XboxDownloadOpenWrt** |
-| :--- | :--- | :--- | :--- |
-| 运行位置 | 一台常开的电脑，主机需把 DNS 指向这台电脑 | 路由器 | 路由器，所有 LAN 设备自动生效 |
-| 主机 / PC 设置 | 每台设备改 DNS 或 hosts | 无 | 无，使用路由器 DNS 即可 |
-| 节点选择 | 桌面端手动测速 | 手动查找 IP、手动更新 | 路由器后台自动测速，滞回防抖切换，失败保底 |
-| 80 端口与 Web 管理 | 占用电脑的 80 端口 | 需要自行处理 HTTP 跳转 | 使用 LAN `/32` 辅助 IP + 独立 nftables DNAT，不占用 uhttpd 的 80 端口 |
-| 对现有网络的影响 | 取决于 PC 的 DNS 服务 | 规则写宽了会误伤 Windows Update 等流量 | 只接管精确主机名；未选 IP 的分组不接管，Windows Update 继续走原解析链 |
-| 与 SmartDNS / AdGuardHome / OpenClash | 不涉及 | 需要手工协调 | 不修改它们的配置；dnsmasq 使用本机 SmartDNS 时，插件默认跟随该上游 |
-| IPv6 | 视设置而定 | 需手工屏蔽 AAAA | 按分组选择 IPv4 / IPv6 / 双栈，自动抑制可能绕过选点的记录 |
-| 资源占用 | 桌面程序常驻运行 | 无额外进程 | 约 2.2 MB 静态 Rust 二进制，空闲时 CPU 占用接近零 |
-| 验证手段 | 人工观察 | 人工 `nslookup` | 一键 7 项真实链路自检 + 命中日志 |
+以下按常见实现流派做客观技术对比，便于根据网络环境选择：
 
-原版 XboxDownload 功能更全（例如覆盖更多平台、提供桌面端工具集），本项目专注于“路由器上的 Xbox / Microsoft Store 下载分流与选点”这一场景，并感谢原版提供的规则与数据。
+| 对比维度 | 原版 XboxDownload（桌面端） | 脚本 + Lighttpd / 代理模板方案 | Shell + 多进程 / 按设备 53 NAT 方案 | **XboxDownloadOpenWrt（单静态 Rust 守护进程）** |
+| :--- | :--- | :--- | :--- | :--- |
+| 运行形态与依赖 | 常开电脑上的桌面程序 | 依赖 `lighttpd` / `nginx`、`curl`、脚本解释器等外部组件 | 多段 Shell 脚本组合外部 DNS / HTTP / 探测工具 | 单一静态 musl 二进制 `xboxdownloadd` + `rustls`，核心包仅依赖 `nftables`、`kmod-nft-nat`、`ca-bundle` |
+| 内存 / 进程开销 | 桌面程序常驻运行 | 多个常驻服务进程叠加 | 常驻多进程 + 频繁派生子进程 | 约 2.2 MB 二进制、约 3 MB 常驻内存，单进程异步 I/O，空闲 CPU 接近零 |
+| 适用设备数与配置成本 | 主机需将 DNS 指向该电脑 | 通常需手工维护规则或模板 | 常需逐台登记目标设备 IP / MAC | 全家任意数量主机 / PC 使用路由器 DNS 即自动生效，零客户端配置 |
+| 80 端口与 53 端口侵入度 | 占用电脑 80 端口 | 易与 uhttpd 抢占 80 端口或需改写管理页端口 | 常使用按设备 53 端口 NAT 劫持，易与现有 DNS 栈冲突 | 不抢 80 端口（LAN `/32` 辅助 IP + 独立 nftables DNAT）、不碰 53 端口 NAT（精确 `dnsmasq` 委派片段）；停用即无痕移除 |
+| CDN 测速与后台自动优选 | 桌面端手动测速 | 需自行定期跑脚本并重写配置 | 能力取决于脚本，常缺少滞回与活跃避让 | 内置两阶段并发测速 + 调度器：同批对比、快 ≥20% 才切、<5 MB/s 提前替换、下载活跃延后、失败保底 |
+| Windows Update 与代理插件共存 | 取决于桌面端 DNS 规则 | 规则写宽或改模板易误伤系统更新，需手工协调代理 | 53 NAT 易绕过 SmartDNS / AdGuardHome / OpenClash | 未选 IP 分组绝不接管，Windows Update 保持原解析链；不改现有插件配置，默认自动跟随上游 DNS |
+| IPv6 控制 | 视桌面端设置而定 | 需手工补写 AAAA 屏蔽规则 | 常需全局或手工维护 IPv6 过滤 | 按分组独立支持 `ipv4` / `ipv6` / `dual`，自动对非目标记录返回空 `NOERROR` 防绕过；附可选按 MAC 屏蔽 |
+| 端到端自检 | 人工观察 | 人工 `nslookup` / `curl` | 通常仅检查进程是否存活 | LuCI 一键 7 项真实链路自检（含经 `dnsmasq:53` 与辅助 IP `:80` DNAT 实测）+ 内存命中日志 |
 
-### 详细优势
+原版 [XboxDownload](https://github.com/skydevil88/XboxDownload) 功能覆盖更广（例如更多平台与桌面工具集），本项目专注于“路由器上免折腾的 Xbox / Microsoft Store 下载分流与自动选点”场景，感谢原版作者与维护者提供的规则与 IP 数据库。
+
+### 技术细节展开
 
 <details>
-<summary><b>单一静态 Rust 守护进程</b></summary>
+<summary><b>编译体积与无外部运行时依赖</b></summary>
 
-- 一个 `xboxdownloadd` 二进制同时提供 DNS、HTTP 302、测速、调度和本地控制接口，musl 静态链接，无运行时库依赖。
-- HTTPS 使用 `rustls` + 内置 WebPKI 根证书，不依赖 OpenSSL；`rpcd` 直接调用 `xboxdownloadd ctl`，不需要 socat、python3 或 `nc -U`。
-- 发布版使用 `opt-level = "z"`、LTO 和 strip，适合闪存较小的路由器。
+- Release 构建启用 `opt-level = "z"`、LTO、`strip` 与 `panic = "abort"`，兼顾小闪存路由器。
+- HTTPS 测速与 IP 库同步采用 `rustls` + 内置 WebPKI 根证书；`rpcd` 直接调用 `xboxdownloadd ctl` 访问 Unix 套接字，无需 `socat`、`python3` 或 `nc -U`。
+- 文件锁通过轮询 `flock -n` 实现，兼容 OpenWrt 自带的 BusyBox `flock`，避免安装 `util-linux flock` 引发包冲突。
 
 </details>
 
 <details>
-<summary><b>零侵入路由器集成</b></summary>
+<summary><b>零侵入与精确域名边界</b></summary>
 
-- **不抢 80 端口**：默认在 LAN 接口上添加一个 `/32` 辅助 IP，只在独立的 `table inet xboxdownload` 中把发往该 IP 80 端口的流量 DNAT 到守护进程的 18080 端口。uhttpd、LuCI 登录页不受影响。
-- **不动现有配置**：不改写 `/etc/config/uhttpd`、fw4 主表、SmartDNS 或 AdGuardHome 配置；dnsmasq 集成只是一个临时片段 `xboxdownload.conf`。
-- **精确分流**：只匹配 12 个下载跳转域名、4 个 SRV 回退域名和已选节点分组的 `.cn` 下载域名，绝不使用 `xboxlive.com` 这类宽泛通配。
-- **不提前劫持**：CDN 分组只有在选定了可用 IP（或启用了 Akamai 备用）后才接管；未测速的分组下，Windows Update 等请求仍走原有的 SmartDNS / OpenClash 解析链。
-- **干净退出**：停止服务即删除辅助 IP、自有 nftables 表和 dnsmasq 片段；dnsmasq 只在片段增删改时重启一次，日常切换节点只发送 `SIGHUP` 清缓存。
+- 只匹配 12 个下载跳转域名（10 个核心 + 2 个旧版 `dlassets`）、4 个 SRV 回退域名，以及**已选定 IP（或启用 Akamai 备用）**的 CDN 分组 `.cn` 下载域名，绝不使用 `xboxlive.com` 类宽泛通配。
+- 仅在独立的 `table inet xboxdownload` 中写入 DNAT 与可选按 MAC IPv6 屏蔽规则，不修改 `/etc/config/uhttpd`、fw4 主表、SmartDNS 或 AdGuardHome 配置。
+- `dnsmasq` 片段增删改时才重启一次 `dnsmasq`，日常自动切换节点仅发送 `SIGHUP` 清缓存，不中断现有解析。
 
 </details>
 
 <details>
-<summary><b>自动化与交互体验</b></summary>
+<summary><b>上游检测、多版本固件与升级持久化</b></summary>
 
-- **响应式 LuCI 面板**：总览、节点测速、设置三页，桌面和手机浏览器均可操作，提供简体中文翻译。
-- **自动跟随上游 DNS**：`upstream_dns` 默认留空。服务启动时优先使用 dnsmasq 的全局 `server=`（如本机非 53 端口的 SmartDNS），其次使用 WAN 下发的 DNS，两者都没有可用地址时使用 `223.5.5.5:53`。LuCI 可显示检测结果，并支持手动覆盖。
-- **空闲 LAN 地址推荐**：根据 LAN 网段、`ip neigh` 和 ping 探测推荐一个未被占用的高位地址作为辅助 IP。
-- **两阶段测速**：先并发 TCP 延迟预筛，再对入选节点做 HTTP Range 实际下载测速；当前节点与新候选同批测量，避免不同时段结果不可比。支持 IPv4 / IPv6 / 双栈，可按运营商、地区、备注筛选。
-- **智能定时切换**：默认每 12 小时测一次（优先凌晨 4 点）；最近 15 分钟有下载活动时自动延后；新节点至少快 20% 才切换；当前节点失效或低于 5 MB/s 时提前替换；整组测试失败时保留原节点。
-- **7 项真实链路自检**：覆盖守护进程 DNS（A / AAAA / SRV）、HTTP 302（两类跳转）、经 dnsmasq 53 端口的实际解析，以及经辅助 IP 80 端口 DNAT 的实际跳转。
+- `upstream_dns` 默认留空：启动时优先取 `dnsmasq` 全局 `server=`（如本机非 53 端口的 SmartDNS），其次取 WAN 下发 DNS，都不可用时回退至 `223.5.5.5:53`；LuCI 预览自动检测结果并支持手动覆盖。
+- 启动校验与推荐逻辑共用全接口防环路规则（含 IPv4 映射的 IPv6 地址规范化），拒绝指向监听器或任意路由器本机 53 端口的配置。
+- 自动发现 OpenWrt 23.05（`/tmp/dnsmasq.d`）与 24.10（`/tmp/dnsmasq.<cfg>.d`）的 `conf-dir`，兼容多实例 `dnsmasq` 以及 FriendlyWrt、ImmortalWrt 等衍生固件。
+- 自定义 IP 列表保存在 `/etc/xboxdownload/`，IPK 已登记升级备份（`keep.d`），sysupgrade 后不丢失。
 
 </details>
 
-<details>
-<summary><b>安全、隐私与兼容性</b></summary>
+## 界面预览
 
-- **零遥测**：不收集、不上报任何数据，详见[隐私声明](#隐私声明)。
-- **运行时路径硬编码**：控制套接字、数据目录、缓存目录和钩子脚本路径固定写在程序和 init 脚本中，不从 UCI 读取，LuCI 用户无法借配置改写路径提权。
-- **全接口防 DNS 环路**：启动时比较上游地址与路由器所有接口地址（含 IPv4 映射的 IPv6 写法），拒绝会形成环路的配置。
-- **BusyBox 兼容**：锁使用 `flock -n` 轮询实现，兼容 BusyBox 自带的 `flock`，不需要额外安装 util-linux `flock`，避免包冲突。
-- **多版本固件**：自动发现 OpenWrt 23.05（`/tmp/dnsmasq.d`）与 24.10（`/tmp/dnsmasq.<cfg>.d`）的 dnsmasq `conf-dir`，支持多实例 dnsmasq；可用于官方 OpenWrt 及 FriendlyWrt、ImmortalWrt 等衍生固件。
-- **配置不丢失**：自定义 IP 列表保存在 `/etc/xboxdownload/`，重启保留，IPK 已将该目录加入 sysupgrade 备份列表。
+> 以下截图均使用脱敏示例数据。
 
-</details>
+### 总览与 7 项端到端自检
+
+集中展示服务状态、4 个 CDN 分组当前节点与速率、7 项端到端真实链路自检结果及最近命中日志。
+
+<img src="docs/screenshots/overview.png" alt="XboxDownloadOpenWrt LuCI 总览页" width="100%" />
+
+### 两阶段节点测速与一键应用
+
+先并发 TCP 预筛，再对入选节点做 HTTP Range 真实下载测速，展示延迟、吞吐（MB/s）与 HTTP 206 状态，支持筛选、排序与一键应用。
+
+<img src="docs/screenshots/speedtest.png" alt="XboxDownloadOpenWrt LuCI 节点测速页" width="100%" />
+
+### 设置与自动上游 DNS 预览
+
+支持空闲 LAN 地址推荐、自动检测上游 DNS（如本机 SmartDNS）、定时自动测速与滞回切换策略配置。
+
+<img src="docs/screenshots/settings.png" alt="XboxDownloadOpenWrt LuCI 设置页" width="100%" />
+
+### 移动端响应式视图
+
+在手机浏览器中即可查看状态、发起测速与切换节点。
+
+<p align="center">
+  <img src="docs/screenshots/mobile.png" alt="XboxDownloadOpenWrt 移动端响应式视图" width="360" />
+</p>
 
 ## 工作原理
 
-```text
-Xbox / PC ──DNS──► dnsmasq ──普通域名──► 原有 SmartDNS / AdGuardHome / 上游
-                      └──下载及 SRV 域名──► xboxdownloadd :5353
+```mermaid
+flowchart TB
+    client["Xbox / PC (使用路由器 DNS)"]
 
-Xbox / PC ──HTTP:80──► LAN 辅助 IP ──独立 DNAT──► xboxdownloadd HTTP :18080
-          ◄──302 Location: http://assets1.xboxlive.cn/原路径──┘
-          └──解析 .cn 下载域名──► 测速选定的 CDN 节点 ──► 直接下载
+    subgraph dns_plane["DNS 精确分流与直连下载"]
+        dnsmasq["dnsmasq :53 (自动片段 xboxdownload.conf)"]
+        upstream["原有上游 (SmartDNS / AdGuardHome / ISP DNS)"]
+        xbd_dns["xboxdownloadd DNS :5353"]
+        cdn["测速选定的国内 CDN 节点"]
+    end
+
+    subgraph http_plane["HTTP 302 跳转 (不抢 uhttpd 80)"]
+        alias["LAN /32 辅助 IP :80"]
+        nft["独立 table inet xboxdownload (DNAT)"]
+        xbd_http["xboxdownloadd HTTP :18080"]
+    end
+
+    subgraph auto_loop["后台无人值守调度闭环"]
+        sync["定时同步 IP 库 (GitHub / jsDelivr / 自定义)"]
+        test["两阶段测速 (TCP 预筛 + HTTP Range 吞吐)"]
+        policy["滞回防抖 / 活跃延后 (快 >=20% 或 <5 MB/s 切换)"]
+    end
+
+    client -->|"DNS 查询"| dnsmasq
+    dnsmasq -->|"普通域名与未配置分组"| upstream
+    dnsmasq -->|"12 个跳转 + 4 个 SRV + 已选分组 .cn"| xbd_dns
+    xbd_dns -.->|"A 返回辅助 IP / AAAA 与 SRV 返回空 NOERROR"| client
+
+    client -->|"HTTP :80 (international host)"| alias
+    alias --> nft
+    nft --> xbd_http
+    xbd_http -.->|"302 Location 指向 .cn 原路径"| client
+
+    xbd_dns -.->|".cn 返回最优节点 IP"| client
+    client -->|"直接下载游戏文件 (不经路由器中转)"| cdn
+
+    sync --> test
+    test --> policy
+    policy -->|"原子更新并 SIGHUP dnsmasq"| xbd_dns
 ```
 
-- 跳转域名的 A 记录返回辅助 IP，AAAA / HTTPS / SVCB 返回空的 NOERROR；指定的 SRV 回退域名返回空响应，防止下载中途回落到境外节点。
+- 跳转域名的 `A` 记录返回辅助 IP，`AAAA` / `HTTPS` / `SVCB` 返回空的 `NOERROR`；指定的 4 个 SRV 回退域名返回空响应，防止下载中途回落到境外节点。
 - 旧版 `dlassets` 请求跳转到 `dlassets.xboxlive.cn`；Xbox App 使用自己的下载域名，单独成组。
 - 四个节点分组：CN1、CN2、Xbox App、Akamai（Akamai 默认关闭，可作为前三组的备用）。
-- 可选“手动 DNS 模式”：不写 dnsmasq 片段，由 LuCI 生成 SmartDNS、AdGuardHome 或 dnsmasq 规则供复制。首次选定节点或更改参与分流的分组后需重新复制。
+- 可选“手动 DNS 模式”：不写 `dnsmasq` 片段，由 LuCI 生成 SmartDNS、AdGuardHome 或 dnsmasq 精确规则供复制。首次选定节点或更改参与分流的分组后需重新复制。
 - 可选“按 MAC 屏蔽 IPv6”：仅在个别设备反复走缓存的 IPv6 路径时使用。
 
 完整域名清单、UCI 字段、JSON 运行时配置和 ubus 接口见[架构与接口契约](docs/ARCHITECTURE.md)。
