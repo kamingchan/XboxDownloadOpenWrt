@@ -38,7 +38,7 @@ This guide covers building, cross-compiling, packaging, testing and debugging Xb
 
 - A Unix development machine (Linux or macOS) with stable Rust from [rustup](https://rustup.rs/).
 - For cross-compilation without an SDK: [Zig](https://ziglang.org/) 0.13 and `cargo install --locked cargo-zigbuild --version 0.20.1` (the versions CI uses).
-- For `.ipk` packaging: a Linux x86_64 host and the OpenWrt SDK that matches the target firmware.
+- For `.ipk` / `.apk` packaging: a Linux x86_64 host and the OpenWrt SDK that matches the target firmware.
 - For non-Rust checks: Node.js, Python 3, `shellcheck`, GNU gettext (`msgfmt`) and optionally `actionlint`.
 
 ## 3. Rust build and tests
@@ -99,9 +99,9 @@ readelf -dW target/<triple>/release/xboxdownloadd | grep NEEDED     # expect no 
 
 The release workflow links with the SDK's own GCC so the binary matches the target libc and CPU flags. See the "Build and smoke-test a static target executable" step in [release.yml](../.github/workflows/release.yml) for the exact environment (`CARGO_TARGET_<TRIPLE>_LINKER`, `CC_<triple>`, `AR_<triple>`, `RUSTFLAGS='-C target-feature=+crt-static -C link-self-contained=no'`).
 
-## 5. Building `.ipk` packages with the OpenWrt SDK
+## 5. Building `.ipk` / `.apk` packages with the OpenWrt SDK
 
-Use a Linux x86_64 host and a freshly extracted SDK that matches your firmware release and target, for example `https://downloads.openwrt.org/releases/<version>/targets/<target>/<subtarget>/`. Set `SDK` to that directory and run from the repository root:
+Use a Linux x86_64 host and a freshly extracted SDK that matches your firmware release and target, for example `https://downloads.openwrt.org/releases/<version>/targets/<target>/<subtarget>/`. OpenWrt 23.05 / 24.10 SDKs ship as `.tar.xz` and emit `.ipk` files; OpenWrt 25.12 SDKs ship as `.tar.zst`, enable `CONFIG_USE_APK=y` by default, and emit `.apk` files. Set `SDK` to the extracted directory and run from the repository root:
 
 ```sh
 repo="$PWD"
@@ -111,7 +111,10 @@ cd "$SDK"
 ./scripts/feeds update base packages luci
 ./scripts/feeds install ca-bundle nftables-json kmod-nft-nat luci-base
 ln -s "$repo/openwrt/xboxdownload" package/xboxdownload
-ln -s "$repo/openwrt/luci-app-xboxdownload" package/luci-app-xboxdownload
+cp -R "$repo/openwrt/luci-app-xboxdownload" package/luci-app-xboxdownload
+# Optional standalone version injection (matches release.yml when building outside the LuCI feed):
+version=$(sed -n 's/^PKG_VERSION:=//p' package/xboxdownload/Makefile)
+sed -i "/^LUCI_TITLE/i PKG_VERSION:=$version\nPKG_PO_VERSION:=$version" package/luci-app-xboxdownload/Makefile
 cat >> .config <<'EOF'
 CONFIG_PACKAGE_xboxdownload=m
 CONFIG_PACKAGE_luci-app-xboxdownload=m
@@ -119,14 +122,23 @@ CONFIG_LUCI_LANG_zh_Hans=y
 CONFIG_PACKAGE_luci-i18n-xboxdownload-zh-cn=m
 EOF
 make defconfig
-make package/xboxdownload/compile package/luci-app-xboxdownload/compile V=s
-find bin/packages -name '*xboxdownload*.ipk'
+make package/luci-app-xboxdownload/compile V=s
+find bin/packages -name '*xboxdownload*.ipk' -o -name '*xboxdownload*.apk'
 ```
 
-Notes:
+OpenWrt 25.12 (`.apk`) notes:
+
+- Extract the SDK archive with `tar --zstd -xf <sdk>.tar.zst -C "$SDK" --strip-components=1` (`zstd` required). On Ubuntu 24.04 hosts, install `python3-setuptools` instead of the removed `python3-distutils`.
+- `make defconfig` enables `CONFIG_USE_APK=y` automatically. The SDK writes architecture-neutral filenames under `bin/packages/<arch>/base/`: `xboxdownload-<version>-r1.apk`, `luci-app-xboxdownload-<version>-r1.apk`, and `luci-i18n-xboxdownload-zh-cn-<version>.apk` (the translation package uses `PKG_PO_VERSION` without `-r1`).
+- Inspect package metadata and file lists with `"$SDK"/staging_dir/host/bin/apk adbdump <file.apk>` (note that `arch: noarch` is used for `PKGARCH:=all`).
+- When publishing GitHub Releases, [release.yml](../.github/workflows/release.yml) renames the `.apk` files to `xboxdownload_<ver>_<pkg-arch>.apk`, `luci-app-xboxdownload_<ver>_all.apk`, and `luci-i18n-xboxdownload-zh-cn_<ver>_all.apk` so all four architectures coexist in `dist/` and match `install.sh`.
+- Install locally built `.apk` packages on an OpenWrt 25.12 router with `apk add --allow-untrusted <xboxdownload*.apk> <luci-app-xboxdownload*.apk> <luci-i18n-xboxdownload-zh-cn*.apk>` (ensure `nftables-json`, `kmod-nft-nat`, `ca-bundle`, and `luci-base` are available or installed from feeds first).
+
+General notes:
 
 - The core package Makefile maps the SDK `ARCH` to a Rust target (`aarch64`, `x86_64`, `arm`, `mipsel`). For other architectures pass `XBOXDOWNLOAD_RUST_TARGET=<triple>` to `make`.
 - To reuse an already built static binary, pass `XBOXDOWNLOAD_PREBUILT_BIN=/absolute/path/xboxdownloadd` to `make`; Cargo is then skipped.
+- Passing `package/luci-app-xboxdownload/compile` builds `xboxdownload` via its dependency first in a single `make` pass (avoiding running `package/kernel/linux/compile` twice). For core-only builds, pass `package/xboxdownload/compile`.
 - The core package must not depend on `flock`. Both the init script and the apply hook poll `flock -n`, which BusyBox provides. See [ARCHITECTURE.md §5](ARCHITECTURE.md#5-runtime-json-config-contract-varetcxboxdownloadjson).
 - The release workflow builds the LuCI package once (in the aarch64 job) because it is architecture independent.
 

@@ -16,6 +16,7 @@ concurrency:
 
 env:
   OPENWRT_VERSION: 23.05.5
+  OPENWRT_APK_VERSION: 25.12.7
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
@@ -159,8 +160,116 @@ jobs:
           path: artifacts/
           if-no-files-found: error
 
-  publish:
+  package-apk:
     needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: rockchip/armv8
+            arch: aarch64_generic
+            rust: aarch64-unknown-linux-musl
+            sdk_sha256: 01c88a082e5507887663607cb732f4392219375717ed31358ea67eb2e5f59f9c
+          - target: x86/64
+            arch: x86_64
+            rust: x86_64-unknown-linux-musl
+            sdk_sha256: 361302a2b1b006e4391155ad604f14f394f6e2d7ce6e196a959c786158e5dde7
+          - target: ipq40xx/generic
+            arch: arm_cortex-a7_neon-vfpv4
+            rust: armv7-unknown-linux-musleabihf
+            sdk_sha256: 5efad7132579490f8c8c6f144a0ebea5d7fcb38cae59821ef25d6d8143e2b83c
+          - target: ramips/mt7621
+            arch: mipsel_24kc
+            rust: mipsel-unknown-linux-musl
+            sdk_sha256: 9d11a54d3cebc81879a9c4b1a68e871cbeba230ac89a4502ee36a21bbd888077
+    env:
+      SDK_TARGET: ${{ matrix.target }}
+      SDK_SHA256: ${{ matrix.sdk_sha256 }}
+      PKG_ARCH: ${{ matrix.arch }}
+      RUST_TARGET: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: Check release version
+        run: |
+          version=$(sed -n 's/^PKG_VERSION:=//p' openwrt/xboxdownload/Makefile)
+          test "$TAG" = "v$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwrt-${{ matrix.arch }}
+          path: ${{ runner.temp }}/prebuilt
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bzip2 file gawk gettext git libncurses-dev \
+            libssl-dev patch python3-setuptools rsync unzip wget xsltproc zlib1g-dev zstd
+      - name: Extract the verified OpenWrt 25.12 SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://downloads.openwrt.org/releases/$OPENWRT_APK_VERSION/targets/$SDK_TARGET"
+          suffix=musl
+          if [[ "$SDK_TARGET" == ipq40xx/generic ]]; then suffix=musl_eabi; fi
+          archive="openwrt-sdk-$OPENWRT_APK_VERSION-${SDK_TARGET/\//-}_gcc-14.3.0_${suffix}.Linux-x86_64.tar.zst"
+          curl --fail --location --retry 3 "$base/$archive" -o sdk.tar.zst
+          echo "$SDK_SHA256  sdk.tar.zst" | sha256sum --check -
+          mkdir sdk
+          tar --zstd -xf sdk.tar.zst -C sdk --strip-components=1
+          echo "SDK=$PWD/sdk" >> "$GITHUB_ENV"
+      - name: Package .apk with the target SDK
+        run: |
+          binary="$RUNNER_TEMP/prebuilt/xboxdownloadd-$RUST_TARGET"
+          test -f "$binary"
+          chmod 0755 "$binary"
+          cd "$SDK"
+          # These are the feeds and release revisions shipped with the SDK.
+          ./scripts/feeds update base packages luci
+          ./scripts/feeds install ca-bundle nftables-json kmod-nft-nat luci-base
+          ln -s "$GITHUB_WORKSPACE/openwrt/xboxdownload" package/xboxdownload
+          echo 'CONFIG_PACKAGE_xboxdownload=m' > .config
+          targets=(package/xboxdownload/compile)
+          if [[ "$PKG_ARCH" == aarch64_generic ]]; then
+            cp -R "$GITHUB_WORKSPACE/openwrt/luci-app-xboxdownload" package/
+            sed -i "/^LUCI_TITLE/i PKG_VERSION:=$VERSION\nPKG_PO_VERSION:=$VERSION" package/luci-app-xboxdownload/Makefile
+            grep -q 'BuildPackage' package/luci-app-xboxdownload/Makefile || printf '\n# call BuildPackage - OpenWrt buildroot signature\n' >> package/luci-app-xboxdownload/Makefile
+            {
+              echo 'CONFIG_PACKAGE_luci-app-xboxdownload=m'
+              echo 'CONFIG_PACKAGE_luci-i18n-xboxdownload-zh-cn=m'
+              echo 'CONFIG_LUCI_LANG_zh_Hans=y'
+            } >> .config
+            # Builds xboxdownload via package dependency in a single make pass.
+            targets=(package/luci-app-xboxdownload/compile)
+          fi
+          make defconfig
+          grep -qx 'CONFIG_USE_APK=y' .config
+          make -j"$(nproc)" V=s XBOXDOWNLOAD_PREBUILT_BIN="$binary" "${targets[@]}"
+          dest="$GITHUB_WORKSPACE/artifacts-apk"
+          mkdir -p "$dest"
+          # OpenWrt 25.12 emits <pkg>-<ver>.apk without arch; rename to match install.sh.
+          collect_apk() {
+            local pkg="$1" arch="$2" files=() base ver
+            mapfile -t files < <(find bin/packages -type f \( -name "${pkg}-${VERSION}.apk" -o -name "${pkg}-${VERSION}-r*.apk" \))
+            [[ ${#files[@]} == 1 ]] || { echo "Expected one ${pkg}-${VERSION}*.apk, found ${#files[@]}" >&2; return 1; }
+            base=$(basename "${files[0]}")
+            ver="${base#"${pkg}"-}"
+            ver="${ver%.apk}"
+            cp "${files[0]}" "$dest/${pkg}_${ver}_${arch}.apk"
+          }
+          collect_apk "xboxdownload" "$PKG_ARCH"
+          if [[ "$PKG_ARCH" == aarch64_generic ]]; then
+            collect_apk "luci-app-xboxdownload" "all"
+            collect_apk "luci-i18n-xboxdownload-zh-cn" "all"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-apk-${{ matrix.arch }}
+          path: artifacts-apk/
+          if-no-files-found: error
+
+  publish:
+    needs: [package, package-apk]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -175,7 +284,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -- *.ipk xboxdownloadd-* > SHA256SUMS
+          sha256sum -- *.ipk *.apk xboxdownloadd-* > SHA256SUMS
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
           else
