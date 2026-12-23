@@ -1,6 +1,6 @@
 # 部署案例 / Deployment Cases
 
-[简体中文](#案例-1arm64-单网口软路由) · [English summary](#english-summary) · [返回 README](../README.md) · [Back to README_EN](../README_EN.md)
+[简体中文](#案例-1arm64-单网口软路由) · [透明代理共存指引](#透明代理共存规则参考openclash--mihomo--shellcrash--sing-box) · [English summary](#english-summary) · [返回 README](../README.md) · [Back to README_EN](../README_EN.md)
 
 本文收录典型硬件与网络拓扑下的配置要点，帮助用户和 AI Agent 判断应该在哪台设备上安装、选择哪种模式。示例网络使用通用私网或文档保留地址（如 `192.168.1.1/24`、`10.0.0.1/24`、`127.0.0.1:6053`、`192.168.1.253`），不对应任何真实网络，请替换为你自己的值。
 
@@ -54,9 +54,9 @@ Xbox / PC ──► dnsmasq :53 ──普通域名──► SmartDNS 127.0.0.1:6
 3. 检测结果会自动排除路由器自身 53 端口和守护进程的 5353 端口，避免 DNS 环路。手动填写时同样不要使用 `127.0.0.1:53` 或 `192.168.1.1:53`。
 4. 如果 SmartDNS 直接占用了 53 端口、dnsmasq 不再是 LAN 的 DNS 入口，自动模式不会生效。此时把 DNS 集成切换为 **手动配置分流**，复制 LuCI 生成的 SmartDNS 规则导入 SmartDNS；首次选定节点或更改参与分流的分组后需重新复制。AdGuardHome 作为 LAN DNS 入口时同理，使用生成的 AdGuardHome 规则。
 
-## 案例 3：主路由 + 旁路由（透明代理 / Clash）
+## 案例 3：主路由 + 旁路由（透明代理 / Clash / sing-box）
 
-**拓扑**：主路由 `192.168.1.1` 负责拨号和 DHCP；旁路由 `192.168.1.2` 运行透明代理（如 OpenClash），部分设备把网关和 DNS 指向旁路由。
+**拓扑**：主路由 `192.168.1.1` 负责拨号和 DHCP；旁路由 `192.168.1.2` 运行透明代理（如 OpenClash / Mihomo 或 ShellCrash / sing-box），部分设备把网关和 DNS 指向旁路由。单机同时运行 `dnsmasq` 与透明代理的拓扑同样适用本节规则。
 
 ```text
 Xbox ──网关/DNS──► 旁路由 192.168.1.2 (dnsmasq + 代理) ──► 主路由 192.168.1.1 ──► 互联网
@@ -66,9 +66,207 @@ Xbox ──网关/DNS──► 旁路由 192.168.1.2 (dnsmasq + 代理) ──�
 
 1. **装在 Xbox 实际使用的 DNS 所在设备上**。Xbox 的 DNS 指向旁路由时装在旁路由，指向主路由时装在主路由。可在主机网络设置中查看 DNS，或在路由器上用 `ubus call luci.xboxdownload logs` 确认请求来源。
 2. 辅助 IP 必须与 Xbox 处于同一网段（例如 `192.168.1.253`），并且在**两台**路由器的 DHCP 地址池之外。
-3. 代理需要让 dnsmasq 保持为第一跳 DNS。如果代理通过防火墙劫持了 53 端口，或启用了 fake-ip 而没有为受管域名放行，dnsmasq 片段会被绕过。请在代理的 fake-ip 过滤列表中加入 `*.xboxlive.com`、`*.xboxlive.cn`、`*.delivery.mp.microsoft.com` 等受管域名，或改用不劫持 DNS 的模式。
-4. 下载流量应直连。在代理规则中为 `xboxlive.cn`、`delivery.mp.microsoft.com` 和辅助 IP 设置 DIRECT，避免游戏文件经代理节点绕行。
-5. 自检全部通过后，再从 Xbox 发起下载，确认命中日志中出现该主机的 IP。
+3. 代理需要让 dnsmasq 保持为第一跳 DNS。如果代理通过防火墙劫持了 53 端口，或启用了 FakeIP 而没有为受管域名放行，dnsmasq 片段会被绕过。请按下文「透明代理共存规则参考」排除受管域名，或改用不劫持 53 端口的 DNS 模式。
+4. 下载流量应直连。在代理规则中精确放行受管下载域名（含 `*.xboxlive.cn`、`*.delivery.mp.microsoft.com`）与 LAN 辅助 IP 为 `DIRECT` / `direct`，避免几十到上百 GB 的游戏安装包经代理节点绕行。
+5. 自检全部通过后，再从 Xbox 发起下载，按文末 3 步自检清单确认代理流量零增长且命中日志中出现该主机的 IP。
+
+### 透明代理共存规则参考（OpenClash / Mihomo / ShellCrash / sing-box）
+
+> **零侵入说明**：`XboxDownloadOpenWrt` **绝不会修改** OpenClash、Mihomo、ShellCrash、sing-box、SmartDNS 或 AdGuardHome 的配置文件。以下内容仅为供你按需复制到自身代理规则中的精选共存参考，目标是在透明代理开启时做到：**游戏下载大流量 0 字节走代理、不与 `dnsmasq` 精确委派冲突、游戏库封面与登录鉴权小流量不分裂**。
+
+#### 三条共存铁律
+
+1. **不劫持 53 端口，或将受管域名排除出 FakeIP**：本插件依赖 `dnsmasq` 作为 LAN 第一跳，通过 `xboxdownload.conf` 将精确域名转发至 `127.0.0.1:5353`。若透明代理用防火墙劫持了 53 端口，或对受管域名返回 FakeIP（`198.18.0.0/15`），`dnsmasq` 精确委派会被绕过，主机也无法连到 LAN 辅助 IP。
+2. **下载本体与辅助 IP 必须直连（0 字节代理流量损耗）**：将 `*.xboxlive.cn`、全部 12 个跳转域名、4 个 SRV 域名、`*.delivery.mp.microsoft.com`（特别是 Windows 传递优化地理定位域 `*.do.dsp.mp.microsoft.com` 与下载域 `dl.delivery.mp.microsoft.com` / `tlu.dl.delivery.mp.microsoft.com` / `1d.tlu.dl.delivery.mp.microsoft.com`）以及 LAN 辅助 IP（例如 `192.168.1.253/32`）设为 `DIRECT` / `direct`，防止动辄几十到上百 GB 的游戏安装包灌进代理节点。
+3. **拆开「下载大流量」与「封面 / 商店 / 登录鉴权小接口」（按需可选）**：常见踩坑是直接添加一条宽泛的 `DOMAIN-SUFFIX,xboxlive.com,DIRECT` 一刀切直连。部分网络下，主机媒体库封面（如 `images-eds-ssl.xboxlive.com`、`store-images.s-microsoft.com`）或认证 / 云存档小接口（如 `user.auth.xboxlive.com`、`xsts.auth.xboxlive.com`、`sisu.xboxlive.com`、`titlestorage.xboxlive.com`）与 `login.live.com` 出口不一致，可能导致封面加载缓慢、登录超时或云存档同步异常。**只精确放行下方的下载与 SRV 域名直连**，不要用宽泛 `xboxlive.com` 后缀规则覆盖前面的小接口规则，即可兼得「大流量直连满速、小接口按代理策略稳定访问」。
+
+#### 受管精确域名核对清单（共 25 个）
+
+以下域名与 [`daemon/src/rules.rs`](../daemon/src/rules.rs) 及 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md#2-exact-xbox-domain-rules-v01-scope) 逐字一致：
+
+| 分类 | 数量 | 域名 |
+| :--- | :--- | :--- |
+| CORE 跳转域名（`→ assets1.xboxlive.cn`） | 10 | `assets1.xboxlive.com`、`assets2.xboxlive.com`、`xvcf1.xboxlive.com`、`xvcf2.xboxlive.com`、`d1.xboxlive.com`、`d2.xboxlive.com`、`5.xb.delivery.microsoft.com`、`assets1.xboxlive.com.edgesuite.net`、`cl-glcb907925.gcdn.co`、`fg.microsoft.map.fastly.net` |
+| LEGACY 跳转域名（`→ dlassets.xboxlive.cn`） | 2 | `dlassets.xboxlive.com`、`dlassets2.xboxlive.com` |
+| SRV 屏蔽域名 | 4 | `assets-srvs.xboxlive.com`、`assets-srvs-net.trafficmanager.net`、`assets-srvs-apac.delivery.microsoft.com`、`assets-srvs-na.delivery.microsoft.com` |
+| CDN 分组 `xbox_cn1` | 4 | `assets1.xboxlive.cn`、`assets2.xboxlive.cn`、`d1.xboxlive.cn`、`d2.xboxlive.cn` |
+| CDN 分组 `xbox_cn2` | 2 | `dlassets.xboxlive.cn`、`dlassets2.xboxlive.cn` |
+| CDN 分组 `xbox_app` | 3 | `dl.delivery.mp.microsoft.com`、`tlu.dl.delivery.mp.microsoft.com`、`1d.tlu.dl.delivery.mp.microsoft.com` |
+
+> `akamai` 分组不单独委派域名，仅在启用 Akamai 回退时复用上述分组域名；`*.do.dsp.mp.microsoft.com` 与封面 / 鉴权小接口不属于本插件拦截范围，但在代理规则中需要按铁律 2 / 3 一并留意。
+
+#### OpenClash / Mihomo (Clash) 最小规则片段
+
+将以下条目合并到你的 Mihomo / OpenClash 配置文件（或自定义规则覆写）中；请把 `PROXY` 替换为你的实际策略组名，把 `192.168.1.253/32` 替换为你的 `alias_ip`。`fake-ip-filter` 中的 `+.` 前缀是 Mihomo 通配写法，可匹配域名本身及任意多级子域（覆盖 `1d.tlu.dl.delivery.mp.microsoft.com` 和 `*.do.dsp.mp.microsoft.com`）；若使用不支持 `+.` 的旧内核，请改为逐条列出上表域名或按内核语法匹配。
+
+```yaml
+# 合并至 OpenClash / Mihomo (Clash) 配置（XboxDownloadOpenWrt 不会自动写入）
+dns:
+  # FakeIP 模式下排除受管域名，避免返回 198.18.0.0/15
+  fake-ip-filter:
+    # CORE 跳转域名（10 个）
+    - "assets1.xboxlive.com"
+    - "assets2.xboxlive.com"
+    - "xvcf1.xboxlive.com"
+    - "xvcf2.xboxlive.com"
+    - "d1.xboxlive.com"
+    - "d2.xboxlive.com"
+    - "5.xb.delivery.microsoft.com"
+    - "assets1.xboxlive.com.edgesuite.net"
+    - "cl-glcb907925.gcdn.co"
+    - "fg.microsoft.map.fastly.net"
+    # LEGACY 跳转域名（2 个）
+    - "dlassets.xboxlive.com"
+    - "dlassets2.xboxlive.com"
+    # SRV 屏蔽域名（4 个）
+    - "assets-srvs.xboxlive.com"
+    - "assets-srvs-net.trafficmanager.net"
+    - "assets-srvs-apac.delivery.microsoft.com"
+    - "assets-srvs-na.delivery.microsoft.com"
+    # CDN 分组与 Windows 传递优化域名
+    - "+.xboxlive.cn"
+    - "+.delivery.mp.microsoft.com"
+
+rules:
+  # 1. 可选：封面 / 商店 / 登录与云存档小接口（按需保留或调整策略组）
+  #    切勿在下方添加宽泛的 DOMAIN-SUFFIX,xboxlive.com,DIRECT
+  - DOMAIN,images-eds-ssl.xboxlive.com,PROXY
+  - DOMAIN,store-images.s-microsoft.com,PROXY
+  - DOMAIN,user.auth.xboxlive.com,PROXY
+  - DOMAIN,xsts.auth.xboxlive.com,PROXY
+  - DOMAIN,sisu.xboxlive.com,PROXY
+  - DOMAIN,titlestorage.xboxlive.com,PROXY
+  - DOMAIN,login.live.com,PROXY
+
+  # 2. 必须直连：CORE 与 LEGACY 跳转域名（12 个）
+  - DOMAIN,assets1.xboxlive.com,DIRECT
+  - DOMAIN,assets2.xboxlive.com,DIRECT
+  - DOMAIN,xvcf1.xboxlive.com,DIRECT
+  - DOMAIN,xvcf2.xboxlive.com,DIRECT
+  - DOMAIN,d1.xboxlive.com,DIRECT
+  - DOMAIN,d2.xboxlive.com,DIRECT
+  - DOMAIN,5.xb.delivery.microsoft.com,DIRECT
+  - DOMAIN,assets1.xboxlive.com.edgesuite.net,DIRECT
+  - DOMAIN,cl-glcb907925.gcdn.co,DIRECT
+  - DOMAIN,fg.microsoft.map.fastly.net,DIRECT
+  - DOMAIN,dlassets.xboxlive.com,DIRECT
+  - DOMAIN,dlassets2.xboxlive.com,DIRECT
+
+  # 3. 必须直连：SRV 屏蔽域名（4 个，避免回落海外节点）
+  - DOMAIN,assets-srvs.xboxlive.com,DIRECT
+  - DOMAIN,assets-srvs-net.trafficmanager.net,DIRECT
+  - DOMAIN,assets-srvs-apac.delivery.microsoft.com,DIRECT
+  - DOMAIN,assets-srvs-na.delivery.microsoft.com,DIRECT
+
+  # 4. 必须直连：CDN 分组与 Windows 传递优化（含 *.do.dsp.mp.microsoft.com）
+  - DOMAIN-SUFFIX,xboxlive.cn,DIRECT
+  - DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT
+
+  # 5. 必须直连：本插件 LAN 辅助 IP（替换为你的 alias_ip）
+  - IP-CIDR,192.168.1.253/32,DIRECT,no-resolve
+```
+
+#### ShellCrash / sing-box 最小规则片段
+
+将以下 `dns.rules` 与 `route.rules` 项合并到你的 sing-box 规则列表**顶部**（先于 FakeIP 规则与兜底规则生效）：
+
+```json
+{
+  "dns": {
+    "rules": [
+      {
+        "domain": [
+          "assets1.xboxlive.com",
+          "assets2.xboxlive.com",
+          "xvcf1.xboxlive.com",
+          "xvcf2.xboxlive.com",
+          "d1.xboxlive.com",
+          "d2.xboxlive.com",
+          "5.xb.delivery.microsoft.com",
+          "assets1.xboxlive.com.edgesuite.net",
+          "cl-glcb907925.gcdn.co",
+          "fg.microsoft.map.fastly.net",
+          "dlassets.xboxlive.com",
+          "dlassets2.xboxlive.com",
+          "assets-srvs.xboxlive.com",
+          "assets-srvs-net.trafficmanager.net",
+          "assets-srvs-apac.delivery.microsoft.com",
+          "assets-srvs-na.delivery.microsoft.com"
+        ],
+        "server": "local-dnsmasq"
+      },
+      {
+        "domain_suffix": [
+          "xboxlive.cn",
+          "delivery.mp.microsoft.com"
+        ],
+        "server": "local-dnsmasq"
+      }
+    ]
+  },
+  "route": {
+    "rules": [
+      {
+        "domain": [
+          "images-eds-ssl.xboxlive.com",
+          "store-images.s-microsoft.com",
+          "user.auth.xboxlive.com",
+          "xsts.auth.xboxlive.com",
+          "sisu.xboxlive.com",
+          "titlestorage.xboxlive.com",
+          "login.live.com"
+        ],
+        "outbound": "proxy"
+      },
+      {
+        "domain": [
+          "assets1.xboxlive.com",
+          "assets2.xboxlive.com",
+          "xvcf1.xboxlive.com",
+          "xvcf2.xboxlive.com",
+          "d1.xboxlive.com",
+          "d2.xboxlive.com",
+          "5.xb.delivery.microsoft.com",
+          "assets1.xboxlive.com.edgesuite.net",
+          "cl-glcb907925.gcdn.co",
+          "fg.microsoft.map.fastly.net",
+          "dlassets.xboxlive.com",
+          "dlassets2.xboxlive.com",
+          "assets-srvs.xboxlive.com",
+          "assets-srvs-net.trafficmanager.net",
+          "assets-srvs-apac.delivery.microsoft.com",
+          "assets-srvs-na.delivery.microsoft.com"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "domain_suffix": [
+          "xboxlive.cn",
+          "delivery.mp.microsoft.com"
+        ],
+        "outbound": "direct"
+      },
+      {
+        "ip_cidr": [
+          "192.168.1.253/32"
+        ],
+        "outbound": "direct"
+      }
+    ]
+  }
+}
+```
+
+- **防止 DNS 环路**：请把 `"local-dnsmasq"`、`"proxy"`、`"direct"` 替换为你的实际 `dns.servers` / `outbounds` 标签，把 `"192.168.1.253/32"` 替换为你的 `alias_ip`。
+  - 仅当 sing-box **直接接收客户端 DNS** 且该 `dnsmasq` 不会把未命中域名再转回同一个 sing-box 时，才将 `local-dnsmasq` 指向本地 `dnsmasq :53`（此时 `dnsmasq` 负责把受管域名转给 `127.0.0.1:5353`）。
+  - 如果 sing-box 是 **`dnsmasq` 的上游**（`Xbox → dnsmasq :53 → sing-box`），切勿将 `local-dnsmasq` 指回 `dnsmasq :53`；应改为指向你的直连上游 DNS 标签（例如 `direct-dns`），以免产生 DNS 环路。
+- `route.rules` 中第一条（封面 / 商店 / 登录与云存档）为可选项，不需要时删除即可；切勿把宽泛的 `"domain_suffix": ["xboxlive.com"]` 指向 `direct`。
+
+#### 共存验收自检清单（3 步）
+
+1. **核心链路自检**：在安装本插件的路由器 / 旁路由上执行 `ubus call luci.xboxdownload self_check`，确认 **7/7 全部通过**。
+2. **确认未命中 FakeIP**：在局域网电脑上执行 `nslookup assets1.xboxlive.com 192.168.1.2`（把 IP 替换为 Xbox 实际使用的路由器 / 旁路由地址），确认返回的是辅助 IP（如 `192.168.1.253`），而不是 `198.18.x.x` FakeIP。
+3. **确认零代理流量且 302 命中**：在 Xbox / PC 发起游戏下载后，在代理面板（OpenClash / Mihomo 连接页或 ShellCrash / sing-box 日志）确认下载连接走 `DIRECT` / `direct`（代理节点流量零增长），同时执行 `ubus call luci.xboxdownload logs` 确认出现该主机的 IP 与 `302` 命中记录。
 
 ## 案例 4：多 VLAN 或 IPv6 双栈环境
 
@@ -113,9 +311,23 @@ Devices such as the NanoPi R5C and other Rockchip ARM64 boards on OpenWrt or Fri
 
 When dnsmasq still listens on port 53 and forwards to SmartDNS on a local non-53 port (for example `127.0.0.1:6053`), keep automatic dnsmasq forwarding and leave **Fallback DNS server** (`upstream_dns`) empty. At startup the service uses the global dnsmasq `server=` entry for SmartDNS. If no global upstream is usable, it tries WAN DNS and falls back to `223.5.5.5:53`. Choose or enter an address in LuCI only to pin an override. Loopback/router addresses on port 53 or on the daemon port are filtered out to prevent loops. If SmartDNS or AdGuardHome itself serves port 53 to LAN clients, switch to manual forwarding and import the generated rules, re-copying them after groups first get nodes or the forwarded groups change.
 
-### Case 3: Main router plus side router (transparent proxy / Clash)
+### Case 3: Main router plus side router (transparent proxy / OpenClash / sing-box)
 
-Install the plugin on the device whose DNS the console actually uses. Choose an alias IP in the console's subnet that is outside the DHCP pools of both routers. Keep dnsmasq as the first DNS hop: avoid proxy modes that hijack port 53, or exclude the managed hosts (`*.xboxlive.com`, `*.xboxlive.cn`, `*.delivery.mp.microsoft.com`) from fake-ip. Route `xboxlive.cn`, `delivery.mp.microsoft.com` and the alias IP DIRECT so downloads do not go through proxy nodes.
+Install the plugin on the device whose DNS the console actually uses (this also applies to a single router running both `dnsmasq` and a transparent proxy). Choose an alias IP in the console's subnet outside the DHCP pools of both routers. `XboxDownloadOpenWrt` **never modifies** OpenClash, Mihomo, ShellCrash, sing-box, SmartDNS or AdGuardHome configs; the coexistence rules above are reference snippets to copy into your own proxy configuration.
+
+Three rules for coexistence:
+
+1. **Do not hijack port 53, or exclude the managed hosts from FakeIP.** `dnsmasq` must remain the first DNS hop so `xboxdownload.conf` forwards exact hostnames to `127.0.0.1:5353`; returning FakeIP (`198.18.0.0/15`) or hijacking port 53 bypasses delegation.
+2. **Route bulk downloads and the alias IP DIRECT (0 bytes over proxy).** Match all 12 redirect hostnames (10 CORE + 2 LEGACY), the 4 SRV hostnames, `*.xboxlive.cn` (`xbox_cn1`, `xbox_cn2`), `*.delivery.mp.microsoft.com` (`xbox_app` plus Windows Delivery Optimization geolocation `*.do.dsp.mp.microsoft.com`) and the LAN alias IP (for example `192.168.1.253/32`) as `DIRECT` / `direct`. The exact 25 managed hostnames match `daemon/src/rules.rs` and `docs/ARCHITECTURE.md` verbatim.
+3. **Separate bulk downloads from cover, store and auth endpoints (optional).** Avoid a broad `DOMAIN-SUFFIX,xboxlive.com,DIRECT` rule, which overrides earlier rules and can split cover images (`images-eds-ssl.xboxlive.com`, `store-images.s-microsoft.com`) or auth/cloud-save APIs (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`, `sisu.xboxlive.com`, `titlestorage.xboxlive.com`) onto a different egress than `login.live.com`. Keep only the exact download/SRV rules `DIRECT` so bulk traffic runs direct at full speed while small APIs follow your proxy policy.
+
+Reference snippets are provided above for **OpenClash / Mihomo (Clash)** (YAML `dns.fake-ip-filter` using `+.` wildcards for multi-level subdomains plus layered `rules`) and **ShellCrash / sing-box** (JSON `dns.rules` placed ahead of any FakeIP rule plus layered `route.rules`). In sing-box, only point `local-dnsmasq` at `dnsmasq :53` when sing-box receives client DNS directly without forwarding back into itself; if sing-box sits upstream of `dnsmasq`, point `server` to a direct upstream DNS tag instead to avoid a DNS loop.
+
+Three-step verification checklist:
+
+1. Run `ubus call luci.xboxdownload self_check` and confirm all **7/7** checks pass.
+2. From a LAN computer, run `nslookup assets1.xboxlive.com 192.168.1.2` (substituting the router/side-router IP the console uses) and confirm it returns the alias IP (e.g. `192.168.1.253`), not a `198.18.x.x` FakeIP.
+3. Start a game download, confirm the proxy dashboard/logs show `DIRECT` / `direct` with zero proxy traffic growth, and check `ubus call luci.xboxdownload logs` for `302` entries from the console's IP.
 
 ### Case 4: Multiple VLANs or dual-stack IPv6
 
