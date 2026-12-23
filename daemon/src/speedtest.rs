@@ -9,7 +9,7 @@ use futures_util::{StreamExt, stream};
 use portable_atomic::AtomicU64;
 use reqwest::{
     Client, Url,
-    header::{HOST, RANGE},
+    header::{HOST, HeaderMap, HeaderName, HeaderValue, RANGE, USER_AGENT},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -146,7 +146,21 @@ fn package_url(value: &Value) -> Option<Url> {
 const PACKAGE_RESOLVER: &str = "https://xbox.skydevil.xyz/Game/GetAppPackage?WuCategoryId=986a47b3-0085-4c0c-b3b3-3b806f969b00";
 
 async fn package(resolver: &str) -> Result<Url> {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        HeaderName::from_static("x-organization"),
+        HeaderValue::from_static("XboxDownload"),
+    );
+    headers.insert(
+        HeaderName::from_static("x-author"),
+        HeaderValue::from_static("Devil"),
+    );
+    headers.insert(
+        USER_AGENT,
+        HeaderValue::from_static(concat!("XboxDownload/", env!("CARGO_PKG_VERSION"))),
+    );
     let client = Client::builder()
+        .default_headers(headers)
         .timeout(Duration::from_secs(6))
         .no_proxy()
         .build()?;
@@ -216,6 +230,11 @@ async fn rtt(node: Candidate, port: u16, timeout_ms: u32) -> Option<Measurement>
         ok: true,
     })
 }
+fn omit_user_agent(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host == "xboxlive.cn" || host.ends_with(".xboxlive.cn")
+}
+
 async fn download(node: &mut Measurement, url: &Url, settings: &Speed) -> Result<()> {
     let mut endpoint = url.clone();
     let host = url.host_str().context("missing host")?;
@@ -247,13 +266,14 @@ async fn download(node: &mut Measurement, url: &Url, settings: &Speed) -> Result
     let bytes_wanted = u64::from(settings.download_range_mb) * 1024 * 1024;
     let client = builder.build()?;
     let start = Instant::now();
-    let mut res = client
+    let mut request = client
         .get(endpoint)
         .header(HOST, authority)
-        .header("User-Agent", "XboxDownload")
-        .header(RANGE, format!("bytes=0-{}", bytes_wanted - 1))
-        .send()
-        .await?;
+        .header(RANGE, format!("bytes=0-{}", bytes_wanted - 1));
+    if !omit_user_agent(host) {
+        request = request.header(USER_AGENT, "XboxDownload");
+    }
+    let mut res = request.send().await?;
     let status = res.status().as_u16();
     node.http_status = Some(status);
     ensure!(matches!(status, 200 | 206), "HTTP {status}");
@@ -482,5 +502,160 @@ mod tests {
             assert_eq!(package_url(&data).unwrap().as_str(), url);
         }
         assert!(package_url(&json!({"code":"401","msg":"Unauthorized"})).is_none());
+    }
+
+    async fn read_request_headers(
+        connection: &mut tokio::net::TcpStream,
+    ) -> std::collections::HashMap<String, String> {
+        use tokio::io::AsyncReadExt;
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = timeout(Duration::from_secs(5), connection.read(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 0, "connection closed before end of HTTP headers");
+            raw.extend_from_slice(&buf[..n]);
+        }
+        let head = std::str::from_utf8(&raw).unwrap();
+        head.split("\r\n")
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.split_once(':'))
+            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn download_omits_user_agent_for_xboxlive_cn() {
+        use tokio::{io::AsyncWriteExt, net::TcpListener};
+        assert!(omit_user_agent("xboxlive.cn"));
+        assert!(omit_user_agent("ASSETS1.XBOXLIVE.CN"));
+        assert!(omit_user_agent("assets1.xboxlive.cn."));
+        assert!(!omit_user_agent("notxboxlive.cn"));
+        assert!(!omit_user_agent("xboxlive.cn.example.test"));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let expected_host = format!("assets1.xboxlive.cn:{}", addr.port());
+        let server = tokio::spawn(async move {
+            let (mut connection, _) = listener.accept().await.unwrap();
+            let headers = read_request_headers(&mut connection).await;
+            let body = [b'x'; 1024];
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-1023/2048\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            connection.write_all(head.as_bytes()).await.unwrap();
+            connection.write_all(&body).await.unwrap();
+            headers
+        });
+
+        let url = valid_url(&format!("http://{expected_host}/test.bin")).unwrap();
+        let mut measurement = Measurement {
+            node: Candidate::new(addr.ip(), String::new()),
+            rtt_ms: 1.,
+            speed_mbps: 0.,
+            http_status: None,
+            ok: true,
+        };
+        download(&mut measurement, &url, &Speed::default())
+            .await
+            .unwrap();
+        let headers = server.await.unwrap();
+        assert_eq!(
+            headers.get("host").map(String::as_str),
+            Some(expected_host.as_str())
+        );
+        assert!(
+            headers
+                .get("range")
+                .is_some_and(|v| v.starts_with("bytes=0-"))
+        );
+        assert!(!headers.contains_key("user-agent"));
+        assert_eq!(measurement.http_status, Some(206));
+        assert!(measurement.speed_mbps > 0.);
+    }
+
+    #[tokio::test]
+    async fn download_sends_user_agent_for_other_hosts() {
+        use tokio::{io::AsyncWriteExt, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let expected_host = format!("xvcf1.xboxlive.com:{}", addr.port());
+        let server = tokio::spawn(async move {
+            let (mut connection, _) = listener.accept().await.unwrap();
+            let headers = read_request_headers(&mut connection).await;
+            let body = [b'x'; 1024];
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-1023/2048\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            connection.write_all(head.as_bytes()).await.unwrap();
+            connection.write_all(&body).await.unwrap();
+            headers
+        });
+
+        let url = valid_url(&format!("http://{expected_host}/test.bin")).unwrap();
+        let mut measurement = Measurement {
+            node: Candidate::new(addr.ip(), String::new()),
+            rtt_ms: 1.,
+            speed_mbps: 0.,
+            http_status: None,
+            ok: true,
+        };
+        download(&mut measurement, &url, &Speed::default())
+            .await
+            .unwrap();
+        let headers = server.await.unwrap();
+        assert_eq!(
+            headers.get("host").map(String::as_str),
+            Some(expected_host.as_str())
+        );
+        assert!(
+            headers
+                .get("range")
+                .is_some_and(|v| v.starts_with("bytes=0-"))
+        );
+        assert_eq!(
+            headers.get("user-agent").map(String::as_str),
+            Some("XboxDownload")
+        );
+        assert_eq!(measurement.http_status, Some(206));
+        assert!(measurement.speed_mbps > 0.);
+    }
+
+    #[tokio::test]
+    async fn package_sends_resolver_headers_and_parses_download_url() {
+        use tokio::{io::AsyncWriteExt, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let resolver = format!("http://{addr}/Game/GetAppPackage?WuCategoryId=test");
+        let payload = r#"{"code":"200","data":[{"name":"pkg","size":123,"url":"http://tlu.dl.delivery.mp.microsoft.com/test"}]}"#;
+        let server = tokio::spawn(async move {
+            let (mut connection, _) = listener.accept().await.unwrap();
+            let headers = read_request_headers(&mut connection).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            );
+            connection.write_all(head.as_bytes()).await.unwrap();
+            connection.write_all(payload.as_bytes()).await.unwrap();
+            headers
+        });
+
+        let url = package(&resolver).await.unwrap();
+        let headers = server.await.unwrap();
+        assert_eq!(
+            headers.get("x-organization").map(String::as_str),
+            Some("XboxDownload")
+        );
+        assert_eq!(headers.get("x-author").map(String::as_str), Some("Devil"));
+        assert_eq!(
+            headers.get("user-agent").map(String::as_str),
+            Some(concat!("XboxDownload/", env!("CARGO_PKG_VERSION")))
+        );
+        assert_eq!(url.as_str(), "http://tlu.dl.delivery.mp.microsoft.com/test");
     }
 }
