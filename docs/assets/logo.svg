@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="XboxDownloadOpenWrt Logo">
+  <defs>
+    <radialGradient id="bg" cx="28%" cy="18%" r="95%">
+      <stop offset="0%" stop-color="#193B2C"/>
+      <stop offset="55%" stop-color="#0E2019"/>
+      <stop offset="100%" stop-color="#08120E"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#107C10" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#107C10" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="56" y1="48" x2="200" y2="212">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="55%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#15803D"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#ECFDF5"/>
+      <stop offset="40%" stop-color="#86EFAC"/>
+      <stop offset="100%" stop-color="#22C55E"/>
+    </linearGradient>
+    <linearGradient id="rust" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#86EFAC" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#22C55E" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0.28"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded-square icon container -->
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#bg)"/>
+  <rect x="10.75" y="10.75" width="234.5" height="234.5" rx="53.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+
+  <!-- Ambient center glow -->
+  <circle cx="128" cy="126" r="102" fill="url(#glow)"/>
+
+  <!-- Split outer router-signal arcs framing the Rust crown -->
+  <path d="M 56 80 A 84 84 0 0 1 95 48" fill="none" stroke="#4ADE80" stroke-width="10" stroke-linecap="round" stroke-opacity="0.34"/>
+  <path d="M 161 48 A 84 84 0 0 1 200 80" fill="none" stroke="#4ADE80" stroke-width="10" stroke-linecap="round" stroke-opacity="0.34"/>
+
+  <!-- Bold Xbox-inspired dual curved arcs -->
+  <path d="M 74 106 A 64 64 0 0 1 182 106" fill="none" stroke="url(#ring)" stroke-width="15" stroke-linecap="round"/>
+  <path d="M 59 138 A 70 70 0 0 0 92 184" fill="none" stroke="url(#ring)" stroke-width="13" stroke-linecap="round" stroke-opacity="0.92"/>
+  <path d="M 197 138 A 70 70 0 0 1 164 184" fill="none" stroke="url(#ring)" stroke-width="13" stroke-linecap="round" stroke-opacity="0.92"/>
+
+  <!-- Rust-engine accent pip cleanly nested inside the signal crown -->
+  <circle cx="128" cy="48" r="10.5" fill="url(#rust)"/>
+  <circle cx="128" cy="48" r="18" fill="none" stroke="#FB923C" stroke-width="2.5" stroke-opacity="0.45"/>
+
+  <!-- Central high-speed download arrow -->
+  <path d="M 116 98 L 140 98 C 143.3 98 146 100.7 146 104 L 146 136 L 166 136 C 171.8 136 174.8 142.9 170.8 147.2 L 132.8 187.7 C 130.2 190.5 125.8 190.5 123.2 187.7 L 85.2 147.2 C 81.2 142.9 84.2 136 90 136 L 110 136 L 110 104 C 110 100.7 112.7 98 116 98 Z" fill="url(#arrow)"/>
+
+  <!-- Sleek router dock bar with status LED -->
+  <rect x="84" y="198" width="88" height="14" rx="7" fill="url(#ring)"/>
+  <circle cx="128" cy="205" r="3.5" fill="#F97316"/>
+  <circle cx="144" cy="205" r="3.5" fill="#ECFDF5" fill-opacity="0.92"/>
+  <circle cx="112" cy="205" r="3.5" fill="#ECFDF5" fill-opacity="0.92"/>
+</svg>
